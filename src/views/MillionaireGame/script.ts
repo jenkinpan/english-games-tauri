@@ -2015,6 +2015,10 @@ export function useGameLogic() {
 
   onUnmounted(() => {
     window.removeEventListener('keydown', handleKey)
+    if (audioCtx) {
+      audioCtx.close()
+      audioCtx = null
+    }
   })
 
   return {
