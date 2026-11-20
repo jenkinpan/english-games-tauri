@@ -65,6 +65,21 @@ export interface QuestionGroup {
 
 const DEFAULT_TIMER_SECONDS = 15
 
+const DEFAULT_QUESTIONS: Question[] = [
+  { id: 'd1', q: 'apple', a: '苹果', difficulty: 1 },
+  { id: 'd2', q: 'banana', a: '香蕉', difficulty: 1 },
+  { id: 'd3', q: 'cat', a: '猫', difficulty: 1 },
+  { id: 'd4', q: 'dog', a: '狗', difficulty: 1 },
+  { id: 'd5', q: 'book', a: '书', difficulty: 1 },
+  { id: 'd6', q: 'pencil', a: '铅笔', difficulty: 1 },
+  { id: 'd7', q: 'school', a: '学校', difficulty: 1 },
+  { id: 'd8', q: 'teacher', a: '老师', difficulty: 1 },
+  { id: 'd9', q: 'water', a: '水', difficulty: 1 },
+  { id: 'd10', q: 'red', a: '红色', difficulty: 1 },
+  { id: 'd11', q: 'blue', a: '蓝色', difficulty: 1 },
+  { id: 'd12', q: 'happy', a: '开心的', difficulty: 1 },
+]
+
 export interface ModalButton {
   text: string
   class?: string
@@ -1794,13 +1809,7 @@ export function useGameLogic() {
       }
     } else {
       const oldData = localStorage.getItem('magicQuestions_v4')
-      const defaultQuestions = oldData
-        ? JSON.parse(oldData)
-        : [
-            { id: '1', q: '中国的首都是？', a: '北京' },
-            { id: '2', q: '1 + 1 = ?', a: '2' },
-            { id: '3', q: '水的化学式？', a: 'H2O' },
-          ]
+      const defaultQuestions = oldData ? JSON.parse(oldData) : DEFAULT_QUESTIONS
       const defaultGroup: QuestionGroup = {
         id: Date.now().toString(),
         name: '默认题库',
