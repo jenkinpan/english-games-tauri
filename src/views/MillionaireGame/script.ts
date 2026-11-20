@@ -10,6 +10,7 @@ import {
 import { message } from '@tauri-apps/plugin-dialog'
 import { buildTurnFlowPrompt, TURN_FLOW_STEPS } from './turnPrompt'
 import { coinsForAnswer, computeWarpTarget } from './balance'
+import { escapeHtml } from './escape'
 
 // --- Types ---
 export interface PathCell {
@@ -1002,12 +1003,12 @@ export function useGameLogic() {
 
     const diffBar = `<div style="margin-bottom:8px;color:var(--ctp-yellow);font-size:1rem">难度 ${stars} · 答对得 ${reward} 分</div>`
     const showAnswerAction = () => {
-      gameModal.body = `<div class="modal-q-box">${diffBar}<div class="q-text">${q.q}</div><div class="a-text">答案: ${q.a}</div></div>`
+      gameModal.body = `<div class="modal-q-box">${diffBar}<div class="q-text">${escapeHtml(q.q)}</div><div class="a-text">答案: ${escapeHtml(q.a)}</div></div>`
     }
 
     showModal(
       '<i class="fas fa-scroll"></i> 智慧试炼',
-      `<div class="modal-q-box">${diffBar}<div class="q-text">${q.q}</div></div>`,
+      `<div class="modal-q-box">${diffBar}<div class="q-text">${escapeHtml(q.q)}</div></div>`,
       [
         {
           text: '<i class="fas fa-eye"></i> 看答案',
