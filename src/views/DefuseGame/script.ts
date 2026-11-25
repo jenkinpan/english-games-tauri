@@ -8,6 +8,7 @@ import {
   type ComponentPublicInstance,
 } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 import {
   buildWires,
   normalizeWords,
@@ -69,56 +70,29 @@ export function useDefuseGame() {
     () => wires.value.filter((w) => !w.isBomb && w.state === 'cut').length,
   )
 
-  const audioContext: AudioContext = new (
-    window.AudioContext || (window as any).webkitAudioContext
-  )()
-
-  function ensureAudioContext(): void {
-    if (audioContext.state === 'suspended') audioContext.resume()
-  }
-
-  function playSound(
-    frequency: number,
-    duration: number,
-    type: OscillatorType = 'sine',
-  ): void {
-    if (!audioContext) return
-    ensureAudioContext()
-    const oscillator = audioContext.createOscillator()
-    const gainNode = audioContext.createGain()
-    oscillator.connect(gainNode)
-    gainNode.connect(audioContext.destination)
-    oscillator.frequency.value = frequency
-    oscillator.type = type
-    const now = audioContext.currentTime
-    gainNode.gain.setValueAtTime(0, now)
-    gainNode.gain.linearRampToValueAtTime(0.3, now + 0.02)
-    gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration)
-    oscillator.start(now)
-    oscillator.stop(now + duration + 0.1)
-  }
+  const { playTone, close } = useAudio()
 
   function playBombSound(): void {
     ;[120, 90, 60].forEach((freq, index) => {
-      setTimeout(() => playSound(freq, 0.4, 'sawtooth'), index * 40)
+      setTimeout(() => playTone(freq, 0.4, 'sawtooth'), index * 40)
     })
   }
 
   function playCutSound(): void {
     ;[523.25, 659.25, 783.99].forEach((freq, index) => {
-      setTimeout(() => playSound(freq, 0.15, 'sine'), index * 80)
+      setTimeout(() => playTone(freq, 0.15, 'sine'), index * 80)
     })
   }
 
   function playWinSound(): void {
     ;[523.25, 659.25, 783.99, 1046.5].forEach((freq, index) => {
-      setTimeout(() => playSound(freq, 0.25, 'triangle'), index * 120)
+      setTimeout(() => playTone(freq, 0.25, 'triangle'), index * 120)
     })
   }
 
   function playLoseSound(): void {
     ;[200, 150, 100].forEach((freq, index) => {
-      setTimeout(() => playSound(freq, 0.5, 'sawtooth'), index * 150)
+      setTimeout(() => playTone(freq, 0.5, 'sawtooth'), index * 150)
     })
   }
 
@@ -412,7 +386,6 @@ export function useDefuseGame() {
   onMounted(() => {
     loadFromLocalStorage()
     initWires()
-    document.addEventListener('click', ensureAudioContext, { once: true })
   })
 
   watch(
@@ -428,8 +401,7 @@ export function useDefuseGame() {
 
   onUnmounted(() => {
     document.body.style.overflow = ''
-    document.removeEventListener('click', ensureAudioContext)
-    audioContext.close()
+    close()
   })
 
   return {

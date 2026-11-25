@@ -1,5 +1,6 @@
 import { ref, onMounted, onUnmounted, watch, type Ref } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 import { buildCards, clampBombCount, type Card } from './bombLogic'
 
 export type { Card } from './bombLogic'
@@ -42,47 +43,13 @@ export function useGameLogic() {
   const groupNameInput: Ref<string> = ref('')
 
   // --- Audio ---
-  const audioContext: AudioContext = new (
-    window.AudioContext || (window as any).webkitAudioContext
-  )()
-
-  function ensureAudioContext(): void {
-    if (audioContext.state === 'suspended') {
-      audioContext.resume()
-    }
-  }
-
-  function playSound(
-    frequency: number,
-    duration: number,
-    type: OscillatorType = 'sine',
-  ): void {
-    if (!audioContext) return
-    ensureAudioContext()
-
-    const oscillator = audioContext.createOscillator()
-    const gainNode = audioContext.createGain()
-
-    oscillator.connect(gainNode)
-    gainNode.connect(audioContext.destination)
-
-    oscillator.frequency.value = frequency
-    oscillator.type = type
-
-    const now = audioContext.currentTime
-    gainNode.gain.setValueAtTime(0, now)
-    gainNode.gain.linearRampToValueAtTime(0.3, now + 0.02)
-    gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration)
-
-    oscillator.start(now)
-    oscillator.stop(now + duration + 0.1)
-  }
+  const { playTone, close } = useAudio()
 
   function playBombSound(): void {
     const frequencies: number[] = [120, 90, 60]
     frequencies.forEach((freq: number, index: number) => {
       setTimeout(() => {
-        playSound(freq, 0.4, 'sawtooth')
+        playTone(freq, 0.4, 'sawtooth')
       }, index * 40)
     })
   }
@@ -91,7 +58,7 @@ export function useGameLogic() {
     const frequencies: number[] = [523.25, 659.25, 783.99]
     frequencies.forEach((freq: number, index: number) => {
       setTimeout(() => {
-        playSound(freq, 0.15, 'sine')
+        playTone(freq, 0.15, 'sine')
       }, index * 80)
     })
   }
@@ -461,7 +428,6 @@ export function useGameLogic() {
   onMounted(() => {
     loadFromLocalStorage()
     initCards()
-    document.addEventListener('click', ensureAudioContext, { once: true })
   })
 
   // [新增] 监听弹窗状态，控制背景滚动
@@ -476,6 +442,7 @@ export function useGameLogic() {
   // [新增] 组件销毁时恢复滚动，防止状态残留
   onUnmounted(() => {
     document.body.style.overflow = ''
+    close()
   })
 
   return {

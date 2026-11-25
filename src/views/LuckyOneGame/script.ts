@@ -1,5 +1,6 @@
-import { ref, onMounted, type Ref } from 'vue'
+import { ref, onMounted, onUnmounted, type Ref } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 import { buildCards, clampLuckyCount, type Card } from './luckyLogic'
 
 export type { Card } from './luckyLogic'
@@ -40,63 +41,31 @@ export function useGameLogic() {
   const groupNameInput: Ref<string> = ref('')
 
   // --- Audio ---
-  const audioContext: AudioContext = new (
-    window.AudioContext || (window as any).webkitAudioContext
-  )()
-
-  function ensureAudioContext(): void {
-    if (audioContext.state === 'suspended') {
-      audioContext.resume()
-    }
-  }
-
-  function playSound(
-    frequency: number,
-    duration: number,
-    type: OscillatorType = 'sine',
-  ): void {
-    if (!audioContext) return
-    ensureAudioContext()
-
-    const oscillator = audioContext.createOscillator()
-    const gainNode = audioContext.createGain()
-
-    oscillator.connect(gainNode)
-    gainNode.connect(audioContext.destination)
-
-    oscillator.frequency.value = frequency
-    oscillator.type = type
-
-    const now = audioContext.currentTime
-    gainNode.gain.setValueAtTime(0, now)
-    gainNode.gain.linearRampToValueAtTime(0.3, now + 0.02)
-    gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration)
-
-    oscillator.start(now)
-    oscillator.stop(now + duration + 0.1)
-  }
+  const { playTone, ensureAudioContext, close } = useAudio()
 
   function playLuckySound(): void {
     // 胜利/幸运音效 (Major triad arpeggio)
     const frequencies: number[] = [523.25, 659.25, 783.99, 1046.5]
     frequencies.forEach((freq: number, index: number) => {
       setTimeout(() => {
-        playSound(freq, 0.3, 'sine')
+        playTone(freq, 0.3, 'sine')
       }, index * 100)
     })
   }
 
   function playEmptySound(): void {
     // 骷髅嘲笑音效 (Descending pitch sequence)
-    const now = audioContext.currentTime
+    const context = ensureAudioContext()
+    if (!context) return
+    const now = context.currentTime
     const laughNotes = [400, 350, 300, 250, 200]
 
     laughNotes.forEach((freq, i) => {
-      const osc = audioContext.createOscillator()
-      const gain = audioContext.createGain()
+      const osc = context.createOscillator()
+      const gain = context.createGain()
 
       osc.connect(gain)
-      gain.connect(audioContext.destination)
+      gain.connect(context.destination)
 
       osc.type = 'sawtooth'
       osc.frequency.setValueAtTime(freq, now + i * 0.1)
@@ -473,7 +442,10 @@ export function useGameLogic() {
   onMounted(() => {
     loadFromLocalStorage()
     initCards()
-    document.addEventListener('click', ensureAudioContext, { once: true })
+  })
+
+  onUnmounted(() => {
+    close()
   })
 
   return {
