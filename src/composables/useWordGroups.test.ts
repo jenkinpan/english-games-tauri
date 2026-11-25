@@ -108,3 +108,18 @@ test('ensureDefaultGroup_creates_when_empty', () => {
   assert.equal(created?.id, handle.groups.value[0].id)
   assert.equal(calls.selected.length, 1)
 })
+
+test('confirmDeleteGroup_uses_createDefaultWords', () => {
+  const handle = useWordGroups({
+    createGroupWords: () => Array(9).fill(''),
+    createDefaultWords: () => ['apple', 'banana'],
+    defaultGroupName: '默认词库',
+  })
+  handle.groups.value = [group('1')]
+  handle.currentGroupId.value = '1'
+  handle.requestDeleteGroup('1')
+  handle.confirmDeleteGroup()
+  assert.equal(handle.groups.value.length, 1)
+  assert.equal(handle.groups.value[0].name, '默认词库')
+  assert.deepEqual(handle.groups.value[0].words, ['apple', 'banana'])
+})

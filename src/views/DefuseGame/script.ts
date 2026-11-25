@@ -9,6 +9,7 @@ import {
 } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { useAudio } from '@/composables/useAudio'
+import { useWordGroups, type WordGroup } from '@/composables/useWordGroups'
 import {
   buildWires,
   normalizeWords,
@@ -21,12 +22,7 @@ import {
 } from './wireLogic'
 
 export type { Difficulty, WireState, Wire } from './wireLogic'
-
-export interface WordGroup {
-  id: string
-  name: string
-  words: string[]
-}
+export type { WordGroup } from '@/composables/useWordGroups'
 
 interface LocalStorageData {
   words: string[]
@@ -55,14 +51,33 @@ export function useDefuseGame() {
 
   const showWordManagerModal: Ref<boolean> = ref(false)
   const showClearModal: Ref<boolean> = ref(false)
-  const groups: Ref<WordGroup[]> = ref([])
-  const currentGroupId: Ref<string | null> = ref(null)
-  const showGroupModal: Ref<boolean> = ref(false)
-  const groupNameInput: Ref<string> = ref('')
-  const showDeleteConfirmModal: Ref<boolean> = ref(false)
-  const groupToDeleteId: Ref<string | null> = ref(null)
-  const isRenaming: Ref<boolean> = ref(false)
-  const renamingGroupId: Ref<string | null> = ref(null)
+  const {
+    groups,
+    currentGroupId,
+    showGroupModal,
+    groupNameInput,
+    showDeleteConfirmModal,
+    isRenaming,
+    openSaveGroupModal,
+    closeGroupModal,
+    saveGroup,
+    selectGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup,
+    cancelDeleteGroup,
+  } = useWordGroups({
+    defaultGroupName: '默认分组',
+    createGroupWords: () => Array(WIRE_COUNT).fill(''),
+    onSelectGroup: (g) => {
+      if (g) {
+        words.value = normalizeWords(g.words)
+        g.words = [...words.value]
+        initWires()
+      }
+    },
+    onChange: saveToLocalStorage,
+    onNameRequired: () => message('请输入分组名称', { title: '拆弹专家' }),
+  })
 
   const bombCount = computed<number>(() => BOMB_BY_DIFFICULTY[difficulty.value])
   const safeTotal = computed<number>(() => WIRE_COUNT - bombCount.value)
@@ -245,93 +260,6 @@ export function useDefuseGame() {
 
   function cancelClearWords(): void {
     showClearModal.value = false
-  }
-
-  function openSaveGroupModal(renameId: string | null = null): void {
-    if (renameId) {
-      isRenaming.value = true
-      renamingGroupId.value = renameId
-      const group = groups.value.find((g) => g.id === renameId)
-      groupNameInput.value = group ? group.name : ''
-    } else {
-      isRenaming.value = false
-      renamingGroupId.value = null
-      groupNameInput.value = ''
-    }
-    showGroupModal.value = true
-  }
-
-  function closeGroupModal(): void {
-    showGroupModal.value = false
-    isRenaming.value = false
-    renamingGroupId.value = null
-  }
-
-  function saveGroup(): void {
-    const name = groupNameInput.value.trim()
-    if (!name) {
-      message('请输入分组名称', { title: '拆弹专家' })
-      return
-    }
-    if (isRenaming.value && renamingGroupId.value) {
-      const group = groups.value.find((g) => g.id === renamingGroupId.value)
-      if (group) group.name = name
-    } else {
-      const newGroup: WordGroup = {
-        id: Date.now().toString(),
-        name,
-        words: Array(WIRE_COUNT).fill(''),
-      }
-      groups.value.push(newGroup)
-      currentGroupId.value = newGroup.id
-      words.value = [...newGroup.words]
-      initWires()
-    }
-    saveToLocalStorage()
-    closeGroupModal()
-  }
-
-  function requestDeleteGroup(id: string): void {
-    groupToDeleteId.value = id
-    showDeleteConfirmModal.value = true
-  }
-
-  function confirmDeleteGroup(): void {
-    if (!groupToDeleteId.value) return
-    groups.value = groups.value.filter((g) => g.id !== groupToDeleteId.value)
-    if (groups.value.length === 0) {
-      const defaultGroup: WordGroup = {
-        id: Date.now().toString(),
-        name: '默认分组',
-        words: Array(WIRE_COUNT).fill(''),
-      }
-      groups.value.push(defaultGroup)
-      currentGroupId.value = defaultGroup.id
-      words.value = [...defaultGroup.words]
-    } else if (currentGroupId.value === groupToDeleteId.value) {
-      currentGroupId.value = groups.value[0].id
-      words.value = [...groups.value[0].words]
-    }
-    initWires()
-    saveToLocalStorage()
-    showDeleteConfirmModal.value = false
-    groupToDeleteId.value = null
-  }
-
-  function cancelDeleteGroup(): void {
-    showDeleteConfirmModal.value = false
-    groupToDeleteId.value = null
-  }
-
-  function selectGroup(id: string): void {
-    const group = groups.value.find((g) => g.id === id)
-    if (group) {
-      currentGroupId.value = id
-      words.value = normalizeWords(group.words)
-      group.words = [...words.value]
-      initWires()
-      saveToLocalStorage()
-    }
   }
 
   function loadFromLocalStorage(): void {

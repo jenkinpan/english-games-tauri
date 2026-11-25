@@ -1,14 +1,9 @@
 import { ref, onMounted, onUnmounted, computed, type Ref } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { useAudio } from '@/composables/useAudio'
+import { useWordGroups, type WordGroup } from '@/composables/useWordGroups'
 
 // --- Types ---
-export interface WordGroup {
-  id: string
-  name: string
-  words: string[]
-}
-
 interface LocalStorageData {
   words: string[]
   groups?: WordGroup[]
@@ -17,11 +12,33 @@ interface LocalStorageData {
 
 export function useGameLogic() {
   // --- Core State ---
-  const groups: Ref<WordGroup[]> = ref([])
-  const currentGroupId: Ref<string | null> = ref(null)
-
   // 当前正在玩的游戏词库
   const words: Ref<string[]> = ref(Array(5).fill(''))
+
+  const {
+    groups,
+    currentGroupId,
+    showGroupModal,
+    groupNameInput,
+    isRenaming,
+    showDeleteConfirmModal,
+    openSaveGroupModal,
+    closeGroupModal,
+    saveGroup,
+    selectGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup,
+    cancelDeleteGroup,
+    ensureDefaultGroup,
+  } = useWordGroups({
+    defaultGroupName: '默认词库',
+    createGroupWords: () => Array(5).fill(''),
+    createDefaultWords: () => ['apple', 'banana', 'cat'],
+    onSelectGroup: (g) => {
+      if (g) words.value = [...g.words]
+    },
+    onChange: saveToLocalStorage,
+  })
   // 游戏进行时的随机词库 (乱序)
   const gameWords: Ref<string[]> = ref([])
 
@@ -37,12 +54,6 @@ export function useGameLogic() {
   const revealMask: Ref<boolean[]> = ref(Array(16).fill(true))
 
   // --- Modal States ---
-  const showGroupModal: Ref<boolean> = ref(false)
-  const groupNameInput: Ref<string> = ref('')
-  const isRenaming: Ref<boolean> = ref(false)
-  const renamingGroupId: Ref<string | null> = ref(null)
-  const showDeleteConfirmModal: Ref<boolean> = ref(false)
-  const groupToDeleteId: Ref<string | null> = ref(null)
   const showClearModal: Ref<boolean> = ref(false)
   const showInputSection: Ref<boolean> = ref(true)
 
@@ -208,25 +219,14 @@ export function useGameLogic() {
             ? [...currentGroup.words]
             : Array(5).fill('')
         } else {
-          createDefaultGroup()
+          ensureDefaultGroup()
         }
       } catch (e) {
-        createDefaultGroup()
+        ensureDefaultGroup()
       }
     } else {
-      createDefaultGroup()
+      ensureDefaultGroup()
     }
-  }
-
-  function createDefaultGroup() {
-    const newGroup: WordGroup = {
-      id: Date.now().toString(),
-      name: '默认词库',
-      words: ['apple', 'banana', 'cat'],
-    }
-    groups.value = [newGroup]
-    currentGroupId.value = newGroup.id
-    words.value = [...newGroup.words]
   }
 
   // --- Group & Word Management ---
@@ -248,64 +248,6 @@ export function useGameLogic() {
       if (g) g.words[index] = words.value[index]
     }
     saveToLocalStorage()
-  }
-
-  function selectGroup(id: string) {
-    const g = groups.value.find((x) => x.id === id)
-    if (g) {
-      currentGroupId.value = id
-      words.value = [...g.words]
-      saveToLocalStorage()
-    }
-  }
-
-  function openSaveGroupModal(renameId: string | null = null) {
-    if (renameId) {
-      isRenaming.value = true
-      renamingGroupId.value = renameId
-      const g = groups.value.find((x) => x.id === renameId)
-      groupNameInput.value = g ? g.name : ''
-    } else {
-      isRenaming.value = false
-      renamingGroupId.value = null
-      groupNameInput.value = ''
-    }
-    showGroupModal.value = true
-  }
-
-  function saveGroup() {
-    const name = groupNameInput.value.trim()
-    if (!name) return
-    if (isRenaming.value && renamingGroupId.value) {
-      const g = groups.value.find((x) => x.id === renamingGroupId.value)
-      if (g) g.name = name
-    } else {
-      const newG = {
-        id: Date.now().toString(),
-        name,
-        words: Array(5).fill(''),
-      }
-      groups.value.push(newG)
-      selectGroup(newG.id)
-    }
-    saveToLocalStorage()
-    showGroupModal.value = false
-  }
-
-  function requestDeleteGroup(id: string) {
-    groupToDeleteId.value = id
-    showDeleteConfirmModal.value = true
-  }
-
-  function confirmDeleteGroup() {
-    if (!groupToDeleteId.value) return
-    groups.value = groups.value.filter((g) => g.id !== groupToDeleteId.value)
-    if (!groups.value.length) createDefaultGroup()
-    else if (currentGroupId.value === groupToDeleteId.value)
-      selectGroup(groups.value[0].id)
-
-    saveToLocalStorage()
-    showDeleteConfirmModal.value = false
   }
 
   function requestClearWords() {
@@ -363,10 +305,10 @@ export function useGameLogic() {
     selectGroup,
     openSaveGroupModal,
     saveGroup,
-    closeGroupModal: () => (showGroupModal.value = false),
+    closeGroupModal,
     requestDeleteGroup,
     confirmDeleteGroup,
-    cancelDeleteGroup: () => (showDeleteConfirmModal.value = false),
+    cancelDeleteGroup,
     cancelClearWords: () => (showClearModal.value = false),
   }
 }

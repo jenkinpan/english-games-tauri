@@ -10,6 +10,7 @@ export interface WordGroup {
 export interface UseWordGroupsOptions {
   defaultGroupName?: string
   createGroupWords?: () => string[]
+  createDefaultWords?: () => string[]
   onSelectGroup?: (group: WordGroup | null) => void
   onChange?: () => void
   onNameRequired?: () => void
@@ -40,6 +41,7 @@ export function useWordGroups(
   const {
     defaultGroupName = '默认分组',
     createGroupWords = () => [],
+    createDefaultWords = createGroupWords,
     onSelectGroup,
     onChange,
     onNameRequired,
@@ -54,8 +56,8 @@ export function useWordGroups(
   const renamingGroupId = ref<string | null>(null)
   const groupToDeleteId = ref<string | null>(null)
 
-  function createGroup(name: string): WordGroup {
-    return { id: Date.now().toString(), name, words: createGroupWords() }
+  function createGroup(name: string, words: string[]): WordGroup {
+    return { id: Date.now().toString(), name, words }
   }
 
   function openSaveGroupModal(renameId: string | null = null): void {
@@ -90,7 +92,7 @@ export function useWordGroups(
       if (group) group.name = name
       onChange?.()
     } else {
-      const newGroup = createGroup(name)
+      const newGroup = createGroup(name, createGroupWords())
       groups.value.push(newGroup)
       currentGroupId.value = newGroup.id
       onSelectGroup?.(newGroup)
@@ -126,7 +128,7 @@ export function useWordGroups(
     groups.value = groups.value.filter((g) => g.id !== id)
 
     if (groups.value.length === 0) {
-      const defaultGroup = createGroup(defaultGroupName)
+      const defaultGroup = createGroup(defaultGroupName, createDefaultWords())
       groups.value.push(defaultGroup)
       currentGroupId.value = defaultGroup.id
       onSelectGroup?.(defaultGroup)
@@ -147,7 +149,7 @@ export function useWordGroups(
 
   function ensureDefaultGroup(): WordGroup | null {
     if (groups.value.length === 0) {
-      const defaultGroup = createGroup(defaultGroupName)
+      const defaultGroup = createGroup(defaultGroupName, createDefaultWords())
       groups.value.push(defaultGroup)
       currentGroupId.value = defaultGroup.id
       onSelectGroup?.(defaultGroup)
