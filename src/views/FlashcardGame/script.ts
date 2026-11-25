@@ -1,5 +1,6 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 
 // --- Types ---
 export interface Card {
@@ -54,56 +55,23 @@ export function useFlashcardGame() {
   })
 
   // --- Audio ---
-  const audioContext = new (
-    window.AudioContext || (window as any).webkitAudioContext
-  )()
-
-  function ensureAudioContext(): void {
-    if (audioContext.state === 'suspended') {
-      audioContext.resume()
-    }
-  }
-
-  function playSound(
-    frequency: number,
-    duration: number,
-    type: OscillatorType = 'sine',
-  ): void {
-    ensureAudioContext()
-    const oscillator = audioContext.createOscillator()
-    const gainNode = audioContext.createGain()
-
-    oscillator.connect(gainNode)
-    gainNode.connect(audioContext.destination)
-
-    oscillator.frequency.value = frequency
-    oscillator.type = type
-
-    gainNode.gain.setValueAtTime(0, audioContext.currentTime)
-    gainNode.gain.linearRampToValueAtTime(0.3, audioContext.currentTime + 0.01)
-    gainNode.gain.exponentialRampToValueAtTime(
-      0.01,
-      audioContext.currentTime + duration,
-    )
-
-    oscillator.start(audioContext.currentTime)
-    oscillator.stop(audioContext.currentTime + duration)
-  }
+  const { playTone, ensureAudioContext, close } = useAudio()
 
   function playCountdownSound(): void {
-    playSound(800, 0.2, 'sine')
+    playTone(800, 0.2, 'sine')
   }
 
   function playFlipSound(): void {
-    ensureAudioContext()
+    const context = ensureAudioContext()
+    if (!context) return
     const frequencies = [523.25, 659.25, 783.99, 880.0, 1046.5]
-    const baseTime = audioContext.currentTime
+    const baseTime = context.currentTime
 
     frequencies.forEach((freq: number, index: number) => {
-      const oscillator = audioContext.createOscillator()
-      const gainNode = audioContext.createGain()
+      const oscillator = context.createOscillator()
+      const gainNode = context.createGain()
       oscillator.connect(gainNode)
-      gainNode.connect(audioContext.destination)
+      gainNode.connect(context.destination)
       oscillator.frequency.value = freq
       oscillator.type = 'sine'
       const startTime = baseTime + index * 0.08
@@ -115,10 +83,10 @@ export function useFlashcardGame() {
       oscillator.stop(startTime + duration)
     })
 
-    const bassOscillator = audioContext.createOscillator()
-    const bassGain = audioContext.createGain()
+    const bassOscillator = context.createOscillator()
+    const bassGain = context.createGain()
     bassOscillator.connect(bassGain)
-    bassGain.connect(audioContext.destination)
+    bassGain.connect(context.destination)
     bassOscillator.frequency.value = 261.63
     bassOscillator.type = 'triangle'
     const bassStartTime = baseTime
@@ -399,11 +367,7 @@ export function useFlashcardGame() {
 
   onUnmounted(() => {
     if (timerInterval) clearInterval(timerInterval)
-    // audioContext is a const, so it exists, but we should check state or try/catch if needed,
-    // though close() is generally safe on a valid context.
-    // However, since it's defined at the top level of the composable,
-    // we should make sure we are closing the one created for this instance.
-    audioContext.close()
+    close()
   })
 
   // Return everything needed by the template

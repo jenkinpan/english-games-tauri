@@ -1,5 +1,6 @@
-import { ref, onMounted, computed, type Ref } from 'vue'
+import { ref, onMounted, onUnmounted, computed, type Ref } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 
 // --- Types ---
 export interface WordGroup {
@@ -68,13 +69,7 @@ export function useGameLogic() {
   })
 
   // --- Audio System ---
-  const audioContext: AudioContext = new (
-    window.AudioContext || (window as any).webkitAudioContext
-  )()
-
-  function ensureAudioContext(): void {
-    if (audioContext.state === 'suspended') audioContext.resume()
-  }
+  const { playTone: playRawTone, close } = useAudio()
 
   // 生成简单的合成音效 (不需要mp3文件)
   function playSound(
@@ -83,21 +78,7 @@ export function useGameLogic() {
     duration: number,
     vol: number = 0.1,
   ) {
-    if (!audioContext) return
-    ensureAudioContext()
-    const osc = audioContext.createOscillator()
-    const gain = audioContext.createGain()
-    osc.type = type
-    osc.frequency.value = freq
-    osc.connect(gain)
-    gain.connect(audioContext.destination)
-    gain.gain.setValueAtTime(vol, audioContext.currentTime)
-    gain.gain.exponentialRampToValueAtTime(
-      0.01,
-      audioContext.currentTime + duration,
-    )
-    osc.start()
-    osc.stop(audioContext.currentTime + duration)
+    playRawTone(freq, duration, type, { gain: vol })
   }
 
   function playSuccessSound() {
@@ -343,7 +324,10 @@ export function useGameLogic() {
 
   onMounted(() => {
     loadFromLocalStorage()
-    document.addEventListener('click', ensureAudioContext, { once: true })
+  })
+
+  onUnmounted(() => {
+    close()
   })
 
   // *** IMPORTANT: Export everything used in template ***

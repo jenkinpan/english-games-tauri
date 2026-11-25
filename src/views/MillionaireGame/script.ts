@@ -8,6 +8,7 @@ import {
   watch,
 } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 import { buildTurnFlowPrompt, TURN_FLOW_STEPS } from './turnPrompt'
 import { coinsForAnswer, computeWarpTarget } from './balance'
 import { escapeHtml } from './escape'
@@ -444,16 +445,9 @@ export function useGameLogic() {
   })
 
   // --- Audio ---
-  let audioCtx: AudioContext | null = null
+  const { playTone: playRawTone, close } = useAudio()
+
   const SFX = {
-    get ctx() {
-      if (!audioCtx) {
-        audioCtx = new (
-          window.AudioContext || (window as any).webkitAudioContext
-        )()
-      }
-      return audioCtx
-    },
     playTone: function (
       freq: number,
       type: OscillatorType,
@@ -461,20 +455,7 @@ export function useGameLogic() {
       volume = 0.2,
     ): void {
       if (!soundEnabled.value) return
-      if (this.ctx.state === 'suspended') this.ctx.resume()
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
-      osc.type = type
-      osc.frequency.setValueAtTime(freq, this.ctx.currentTime)
-      gain.gain.setValueAtTime(volume, this.ctx.currentTime)
-      gain.gain.exponentialRampToValueAtTime(
-        0.01,
-        this.ctx.currentTime + duration,
-      )
-      osc.connect(gain)
-      gain.connect(this.ctx.destination)
-      osc.start()
-      osc.stop(this.ctx.currentTime + duration)
+      playRawTone(freq, duration, type, { gain: volume })
     },
     roll: () => {
       let count = 0
@@ -2015,10 +1996,7 @@ export function useGameLogic() {
 
   onUnmounted(() => {
     window.removeEventListener('keydown', handleKey)
-    if (audioCtx) {
-      audioCtx.close()
-      audioCtx = null
-    }
+    close()
   })
 
   return {

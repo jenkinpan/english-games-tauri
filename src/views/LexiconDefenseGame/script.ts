@@ -1,5 +1,6 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { message, ask } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 
 // --- Types (移到外部以便复用) ---
 export interface VocabularyItem {
@@ -85,19 +86,7 @@ export function useGameLogic() {
   })
 
   // --- Audio ---
-  // Lazy initialization to avoid browser policy issues until interaction
-  let audioContext: AudioContext | null = null
-
-  function ensureAudioContext() {
-    if (!audioContext) {
-      audioContext = new (
-        window.AudioContext || (window as any).webkitAudioContext
-      )()
-    }
-    if (audioContext.state === 'suspended') {
-      audioContext.resume()
-    }
-  }
+  const { playTone: playRawTone, close } = useAudio()
 
   function playTone(
     freq: number,
@@ -105,22 +94,7 @@ export function useGameLogic() {
     duration: number,
     vol: number = 0.1,
   ): void {
-    ensureAudioContext()
-    if (!audioContext) return
-
-    const osc = audioContext.createOscillator()
-    const gain = audioContext.createGain()
-    osc.type = type
-    osc.frequency.setValueAtTime(freq, audioContext.currentTime)
-    gain.gain.setValueAtTime(vol, audioContext.currentTime)
-    gain.gain.exponentialRampToValueAtTime(
-      0.01,
-      audioContext.currentTime + duration,
-    )
-    osc.connect(gain)
-    gain.connect(audioContext.destination)
-    osc.start()
-    osc.stop(audioContext.currentTime + duration)
+    playRawTone(freq, duration, type, { gain: vol })
   }
 
   const SoundFX = {
@@ -435,9 +409,7 @@ export function useGameLogic() {
 
   onUnmounted(() => {
     if (timerInterval) clearInterval(timerInterval)
-    if (audioContext) {
-      audioContext.close()
-    }
+    close()
   })
 
   // ★★★ 显式返回所有变量，解决 TypeScript 识别问题 ★★★

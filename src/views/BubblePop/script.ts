@@ -9,6 +9,7 @@ import {
   type ComponentPublicInstance,
 } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -143,18 +144,7 @@ export function useBubblePopGame() {
   const comboMultiplier = computed(() => Math.min(combo.value + 1, 5))
 
   // ── Audio ─────────────────────────────────────────────────────────────────────
-  let audioCtx: AudioContext | null = null
-
-  function ensureAudioContext() {
-    if (!audioCtx) {
-      audioCtx = new (
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext
-      )()
-    }
-    if (audioCtx.state === 'suspended') audioCtx.resume()
-  }
+  const { playTone: playRawTone, ensureAudioContext, close } = useAudio()
 
   function playTone(
     frequency: number,
@@ -162,19 +152,7 @@ export function useBubblePopGame() {
     gain: number,
     duration: number,
   ) {
-    if (!audioCtx) return
-    const osc = audioCtx.createOscillator()
-    const g = audioCtx.createGain()
-    osc.connect(g)
-    g.connect(audioCtx.destination)
-    osc.frequency.value = frequency
-    osc.type = type
-    const now = audioCtx.currentTime
-    g.gain.setValueAtTime(0, now)
-    g.gain.linearRampToValueAtTime(gain, now + 0.01)
-    g.gain.exponentialRampToValueAtTime(0.001, now + duration)
-    osc.start(now)
-    osc.stop(now + duration + 0.05)
+    playRawTone(frequency, duration, type, { gain })
   }
 
   function playPopSound() {
@@ -191,14 +169,14 @@ export function useBubblePopGame() {
   }
 
   function playEscapeSound() {
-    ensureAudioContext()
-    if (!audioCtx) return
-    const osc = audioCtx.createOscillator()
-    const g = audioCtx.createGain()
+    const context = ensureAudioContext()
+    if (!context) return
+    const osc = context.createOscillator()
+    const g = context.createGain()
     osc.connect(g)
-    g.connect(audioCtx.destination)
+    g.connect(context.destination)
     osc.type = 'sine'
-    const now = audioCtx.currentTime
+    const now = context.currentTime
     osc.frequency.setValueAtTime(400, now)
     osc.frequency.exponentialRampToValueAtTime(100, now + 0.3)
     g.gain.setValueAtTime(0.2, now)
@@ -749,7 +727,6 @@ export function useBubblePopGame() {
 
   onMounted(() => {
     loadFromLocalStorage()
-    document.addEventListener('click', ensureAudioContext, { once: true })
     document.addEventListener('keydown', handleKeydown)
 
     resizeObserver = new ResizeObserver(() => {
@@ -763,7 +740,7 @@ export function useBubblePopGame() {
     document.removeEventListener('keydown', handleKeydown)
     resizeObserver?.disconnect()
     document.body.style.overflow = ''
-    audioCtx?.close()
+    close()
   })
 
   watch(showWordManagerModal, (v: boolean) => {

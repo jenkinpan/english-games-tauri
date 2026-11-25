@@ -1,5 +1,6 @@
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 import { checkWin } from './winLogic'
 
 // --- Types ---
@@ -116,38 +117,7 @@ export function useGameLogic() {
   })
 
   // --- Audio ---
-  let audioContext: AudioContext | null = null
-  function ensureAudioContext() {
-    if (!audioContext) {
-      audioContext = new (
-        window.AudioContext || (window as any).webkitAudioContext
-      )()
-    }
-    if (audioContext.state === 'suspended') audioContext.resume()
-  }
-
-  function playTone(
-    freq: number,
-    duration: number,
-    type: OscillatorType = 'sine',
-  ) {
-    ensureAudioContext()
-    if (!audioContext) return
-    const osc = audioContext.createOscillator()
-    const gain = audioContext.createGain()
-    osc.type = type
-    osc.frequency.setValueAtTime(freq, audioContext.currentTime)
-    gain.gain.setValueAtTime(0, audioContext.currentTime)
-    gain.gain.linearRampToValueAtTime(0.3, audioContext.currentTime + 0.01)
-    gain.gain.exponentialRampToValueAtTime(
-      0.01,
-      audioContext.currentTime + duration,
-    )
-    osc.connect(gain)
-    gain.connect(audioContext.destination)
-    osc.start()
-    osc.stop(audioContext.currentTime + duration)
-  }
+  const { playTone, close } = useAudio()
 
   function playSound(type: string) {
     if (type === 'click') playTone(440, 0.1, 'sine')
@@ -445,6 +415,10 @@ export function useGameLogic() {
   onMounted(() => {
     loadData()
     initBoard()
+  })
+
+  onUnmounted(() => {
+    close()
   })
 
   return {
