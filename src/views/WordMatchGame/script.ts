@@ -1,5 +1,6 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 
 // --- 类型定义 ---
 
@@ -65,6 +66,7 @@ export function useCategoryGame() {
     // Restore body scroll
     document.body.style.overflow = ''
     document.body.style.overscrollBehavior = ''
+    close()
   })
 
   watch(groups, () => saveData(), { deep: true })
@@ -388,16 +390,16 @@ export function useCategoryGame() {
   }
 
   // --- 音效 ---
-  const audioCtx = new (
-    window.AudioContext || (window as any).webkitAudioContext
-  )()
+  const { ensureAudioContext, close } = useAudio()
+
   function playSound(type: 'click' | 'correct' | 'wrong' | 'win') {
-    if (audioCtx.state === 'suspended') audioCtx.resume()
-    const osc = audioCtx.createOscillator()
-    const gain = audioCtx.createGain()
+    const ctx = ensureAudioContext()
+    if (!ctx) return
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
     osc.connect(gain)
-    gain.connect(audioCtx.destination)
-    const t = audioCtx.currentTime
+    gain.connect(ctx.destination)
+    const t = ctx.currentTime
 
     if (type === 'click') {
       osc.frequency.setValueAtTime(400, t)
@@ -421,10 +423,10 @@ export function useCategoryGame() {
       osc.stop(t + 0.3)
     } else if (type === 'win') {
       ;[523, 659, 784, 1046].forEach((f, i) => {
-        const o = audioCtx.createOscillator()
-        const g = audioCtx.createGain()
+        const o = ctx.createOscillator()
+        const g = ctx.createGain()
         o.connect(g)
-        g.connect(audioCtx.destination)
+        g.connect(ctx.destination)
         o.frequency.value = f
         g.gain.setValueAtTime(0.1, t + i * 0.1)
         g.gain.exponentialRampToValueAtTime(0.01, t + i * 0.1 + 0.5)

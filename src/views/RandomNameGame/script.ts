@@ -1,50 +1,47 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { pickFairWinner } from './pickerLogic'
+import { useAudio } from '@/composables/useAudio'
 
 // --- 音效引擎 ---
+const { ensureAudioContext: ensureSoundCtx, close: closeSoundEngine } = useAudio()
+
 const SoundEngine = {
-  ctx: null as AudioContext | null,
   init() {
-    if (!this.ctx) {
-      this.ctx = new (
-        window.AudioContext || (window as any).webkitAudioContext
-      )()
-    }
+    ensureSoundCtx()
   },
   playTick() {
-    this.init()
-    if (!this.ctx) return
-    if (this.ctx.state === 'suspended') this.ctx.resume()
+    const ctx = ensureSoundCtx()
+    if (!ctx) return
 
-    const osc = this.ctx.createOscillator()
-    const gain = this.ctx.createGain()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
     osc.connect(gain)
-    gain.connect(this.ctx.destination)
+    gain.connect(ctx.destination)
 
     osc.type = 'sine'
     osc.frequency.setValueAtTime(
       800 + Math.random() * 200,
-      this.ctx.currentTime,
+      ctx.currentTime,
     )
-    gain.gain.setValueAtTime(0.05, this.ctx.currentTime)
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.05)
+    gain.gain.setValueAtTime(0.05, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05)
 
     osc.start()
-    osc.stop(this.ctx.currentTime + 0.05)
+    osc.stop(ctx.currentTime + 0.05)
   },
   playWin() {
-    this.init()
-    if (!this.ctx) return
+    const ctx = ensureSoundCtx()
+    if (!ctx) return
     const notes = [523.25, 659.25, 783.99, 1046.5]
     notes.forEach((freq, i) => {
-      const osc = this.ctx!.createOscillator()
-      const gain = this.ctx!.createGain()
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
       osc.connect(gain)
-      gain.connect(this.ctx!.destination)
+      gain.connect(ctx.destination)
       osc.type = 'triangle'
-      osc.frequency.setValueAtTime(freq, this.ctx!.currentTime)
-      const startTime = this.ctx!.currentTime + i * 0.1
+      osc.frequency.setValueAtTime(freq, ctx.currentTime)
+      const startTime = ctx.currentTime + i * 0.1
       gain.gain.setValueAtTime(0, startTime)
       gain.gain.linearRampToValueAtTime(0.15, startTime + 0.05)
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + 1.5)
@@ -567,6 +564,7 @@ export function useNamePicker() {
     // Restore body scroll
     document.body.style.overflow = ''
     document.body.style.overscrollBehavior = ''
+    closeSoundEngine()
   })
 
   return {

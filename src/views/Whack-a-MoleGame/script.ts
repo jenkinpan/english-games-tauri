@@ -1,5 +1,6 @@
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { message, ask } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 
 const isTouchDevice =
   typeof window !== 'undefined' &&
@@ -96,29 +97,18 @@ export function useWhackGame() {
   let spawnTimer: any = null
 
   // --- Audio ---
-  let audioCtx: AudioContext | null = null
-
-  function ensureAudioContext() {
-    if (!audioCtx) {
-      audioCtx = new (
-        window.AudioContext || (window as any).webkitAudioContext
-      )()
-    }
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume()
-    }
-  }
+  const { ensureAudioContext, close } = useAudio()
 
   function playSound(type: 'hit' | 'miss' | 'spawn') {
-    ensureAudioContext()
-    if (!audioCtx) return
+    const ctx = ensureAudioContext()
+    if (!ctx) return
 
-    const t = audioCtx.currentTime
-    const osc = audioCtx.createOscillator()
-    const gain = audioCtx.createGain()
+    const t = ctx.currentTime
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
 
     osc.connect(gain)
-    gain.connect(audioCtx.destination)
+    gain.connect(ctx.destination)
 
     if (type === 'hit') {
       osc.type = 'triangle'
@@ -457,9 +447,7 @@ export function useWhackGame() {
     holes.value.forEach((h) => {
       if (h.timerId) clearTimeout(h.timerId)
     })
-    if (audioCtx) {
-      audioCtx.close()
-    }
+    close()
   })
 
   return {

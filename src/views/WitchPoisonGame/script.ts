@@ -1,5 +1,6 @@
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useAudio } from '@/composables/useAudio'
 
 // --- 类型定义 ---
 export interface WordItem {
@@ -269,24 +270,16 @@ export function useWitchGame() {
   }
 
   // 音效系统
-  let audioCtx: AudioContext | null = null
-  function ensureAudioContext() {
-    if (!audioCtx) {
-      audioCtx = new (
-        window.AudioContext || (window as any).webkitAudioContext
-      )()
-    }
-    if (audioCtx.state === 'suspended') audioCtx.resume()
-  }
+  const { ensureAudioContext, close } = useAudio()
 
   function playSound(type: 'click' | 'safe' | 'poison' | 'win') {
-    ensureAudioContext()
-    if (!audioCtx) return
-    const t = audioCtx.currentTime
-    const osc = audioCtx.createOscillator()
-    const gain = audioCtx.createGain()
+    const ctx = ensureAudioContext()
+    if (!ctx) return
+    const t = ctx.currentTime
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
     osc.connect(gain)
-    gain.connect(audioCtx.destination)
+    gain.connect(ctx.destination)
 
     if (type === 'click') {
       osc.type = 'sine'
@@ -314,10 +307,10 @@ export function useWitchGame() {
     } else if (type === 'win') {
       const freqs = [523.25, 659.25, 783.99, 1046.5]
       freqs.forEach((f, i) => {
-        const o = audioCtx!.createOscillator()
-        const g = audioCtx!.createGain()
+        const o = ctx.createOscillator()
+        const g = ctx.createGain()
         o.connect(g)
-        g.connect(audioCtx!.destination)
+        g.connect(ctx.destination)
         o.type = 'square'
         o.frequency.setValueAtTime(f, t + i * 0.1)
         g.gain.setValueAtTime(0.1, t + i * 0.1)
@@ -413,6 +406,10 @@ export function useWitchGame() {
 
   onMounted(() => {
     loadData()
+  })
+
+  onUnmounted(() => {
+    close()
   })
 
   return {
