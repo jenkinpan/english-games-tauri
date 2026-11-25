@@ -11,7 +11,9 @@
   flex-direction: column;
   align-items: center;
   padding: clamp(6px, 1.5vw, 10px);
-  padding-top: max(var(--safe-top, 0px), clamp(6px, 1.5vw, 10px));
+  padding-top: calc(
+    var(--titlebar-h, 0px) + max(var(--safe-top, 0px), clamp(6px, 1.5vw, 10px))
+  );
   padding-bottom: max(var(--safe-bottom, 0px), clamp(6px, 1.5vw, 10px));
   overflow: hidden;
   overscroll-behavior: none;
