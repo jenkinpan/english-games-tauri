@@ -155,9 +155,7 @@ export function useWordGroups(
       onSelectGroup?.(defaultGroup)
       return defaultGroup
     }
-    return (
-      groups.value.find((g) => g.id === currentGroupId.value) ?? null
-    )
+    return groups.value.find((g) => g.id === currentGroupId.value) ?? null
   }
 
   return {

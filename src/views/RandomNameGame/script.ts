@@ -4,7 +4,8 @@ import { pickFairWinner } from './pickerLogic'
 import { useAudio } from '@/composables/useAudio'
 
 // --- 音效引擎 ---
-const { ensureAudioContext: ensureSoundCtx, close: closeSoundEngine } = useAudio()
+const { ensureAudioContext: ensureSoundCtx, close: closeSoundEngine } =
+  useAudio()
 
 const SoundEngine = {
   init() {
@@ -20,10 +21,7 @@ const SoundEngine = {
     gain.connect(ctx.destination)
 
     osc.type = 'sine'
-    osc.frequency.setValueAtTime(
-      800 + Math.random() * 200,
-      ctx.currentTime,
-    )
+    osc.frequency.setValueAtTime(800 + Math.random() * 200, ctx.currentTime)
     gain.gain.setValueAtTime(0.05, ctx.currentTime)
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05)
 
