@@ -1,15 +1,10 @@
 import { ref, onMounted, onUnmounted, type Ref } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { useAudio } from '@/composables/useAudio'
+import { useWordGroups, type WordGroup } from '@/composables/useWordGroups'
 import { buildCards, clampLuckyCount, type Card } from './luckyLogic'
 
 export type { Card } from './luckyLogic'
-
-export interface WordGroup {
-  id: string
-  name: string
-  words: string[]
-}
 
 interface LocalStorageData {
   words: string[]
@@ -34,14 +29,37 @@ export function useGameLogic() {
   // [新增] 控制清空确认弹窗的显示
   const showClearModal: Ref<boolean> = ref(false)
 
-  // [新增] 分组管理状态
-  const groups: Ref<WordGroup[]> = ref([])
-  const currentGroupId: Ref<string | null> = ref(null)
-  const showGroupModal: Ref<boolean> = ref(false)
-  const groupNameInput: Ref<string> = ref('')
-
   // --- Audio ---
   const { playTone, ensureAudioContext, close } = useAudio()
+
+  const {
+    groups,
+    currentGroupId,
+    showGroupModal,
+    groupNameInput,
+    showDeleteConfirmModal,
+    isRenaming,
+    openSaveGroupModal,
+    closeGroupModal,
+    saveGroup,
+    selectGroup,
+    updateCurrentGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup,
+    cancelDeleteGroup,
+  } = useWordGroups({
+    defaultGroupName: '默认分组',
+    createGroupWords: () => Array(9).fill(''),
+    onSelectGroup: (g) => {
+      if (g) {
+        words.value = [...g.words]
+        initCards()
+        updateLuckyCountConstraints()
+      }
+    },
+    onChange: saveToLocalStorage,
+    onNameRequired: () => message('请输入分组名称', { title: '谁是幸运儿' }),
+  })
 
   function playLuckySound(): void {
     // 胜利/幸运音效 (Major triad arpeggio)
@@ -313,129 +331,6 @@ export function useGameLogic() {
       }
     } catch (e) {
       console.error(e)
-    }
-  }
-
-  // [新增] 控制删除分组确认弹窗
-  const showDeleteConfirmModal: Ref<boolean> = ref(false)
-  const groupToDeleteId: Ref<string | null> = ref(null)
-
-  // [新增] 重命名模式状态
-  const isRenaming: Ref<boolean> = ref(false)
-  const renamingGroupId: Ref<string | null> = ref(null)
-
-  // --- Group Management ---
-  function openSaveGroupModal(renameId: string | null = null): void {
-    if (renameId) {
-      isRenaming.value = true
-      renamingGroupId.value = renameId
-      const group = groups.value.find((g) => g.id === renameId)
-      groupNameInput.value = group ? group.name : ''
-    } else {
-      isRenaming.value = false
-      renamingGroupId.value = null
-      groupNameInput.value = ''
-    }
-    showGroupModal.value = true
-  }
-
-  function closeGroupModal(): void {
-    showGroupModal.value = false
-    isRenaming.value = false
-    renamingGroupId.value = null
-  }
-
-  function saveGroup(): void {
-    const name = groupNameInput.value.trim()
-    if (!name) {
-      message('请输入分组名称', { title: '谁是幸运儿' })
-      return
-    }
-
-    if (isRenaming.value && renamingGroupId.value) {
-      // 重命名逻辑
-      const group = groups.value.find((g) => g.id === renamingGroupId.value)
-      if (group) {
-        group.name = name
-        saveToLocalStorage()
-      }
-    } else {
-      // 新建逻辑 - 创建空白单词数组
-      const newGroup: WordGroup = {
-        id: Date.now().toString(),
-        name: name,
-        words: Array(9).fill(''), // 新分组使用空白单词
-      }
-      groups.value.push(newGroup)
-      currentGroupId.value = newGroup.id
-      words.value = [...newGroup.words] // 切换到新分组的空白单词
-      initCards() // 更新卡片显示
-    }
-
-    saveToLocalStorage()
-    closeGroupModal()
-  }
-
-  function updateCurrentGroup(): void {
-    if (!currentGroupId.value) return
-    const groupIndex = groups.value.findIndex(
-      (g) => g.id === currentGroupId.value,
-    )
-    if (groupIndex !== -1) {
-      groups.value[groupIndex].words = [...words.value]
-      saveToLocalStorage()
-    }
-  }
-
-  // [修改] 请求删除分组：打开弹窗
-  function requestDeleteGroup(id: string): void {
-    groupToDeleteId.value = id
-    showDeleteConfirmModal.value = true
-  }
-
-  // [新增] 确认删除分组
-  function confirmDeleteGroup(): void {
-    if (!groupToDeleteId.value) return
-
-    groups.value = groups.value.filter((g) => g.id !== groupToDeleteId.value)
-
-    // 如果删除后没有分组了，创建一个默认分组
-    if (groups.value.length === 0) {
-      const defaultGroup: WordGroup = {
-        id: Date.now().toString(),
-        name: '默认分组',
-        words: Array(9).fill(''),
-      }
-      groups.value.push(defaultGroup)
-      currentGroupId.value = defaultGroup.id
-      words.value = [...defaultGroup.words]
-    } else if (currentGroupId.value === groupToDeleteId.value) {
-      // 如果删除了当前选中的分组，选中第一个
-      currentGroupId.value = groups.value[0].id
-      words.value = [...groups.value[0].words]
-    }
-
-    initCards()
-    updateLuckyCountConstraints()
-    saveToLocalStorage()
-    showDeleteConfirmModal.value = false
-    groupToDeleteId.value = null
-  }
-
-  // [新增] 取消删除分组
-  function cancelDeleteGroup(): void {
-    showDeleteConfirmModal.value = false
-    groupToDeleteId.value = null
-  }
-
-  function selectGroup(id: string): void {
-    const group = groups.value.find((g) => g.id === id)
-    if (group) {
-      currentGroupId.value = id
-      words.value = [...group.words]
-      initCards()
-      updateLuckyCountConstraints()
-      saveToLocalStorage()
     }
   }
 

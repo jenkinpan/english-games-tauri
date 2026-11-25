@@ -62,6 +62,7 @@ test('selectGroup_syncs_and_notifies', () => {
   assert.equal(handle.currentGroupId.value, '2')
   assert.equal(calls.selected.length, 1)
   assert.equal(calls.selected[0]?.id, '2')
+  assert.equal(calls.changed, 1)
 })
 
 test('updateCurrentGroup_writes_words', () => {

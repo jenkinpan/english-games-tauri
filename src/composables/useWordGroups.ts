@@ -103,6 +103,7 @@ export function useWordGroups(
     currentGroupId.value = id
     const group = groups.value.find((g) => g.id === id) ?? null
     onSelectGroup?.(group)
+    onChange?.()
   }
 
   function updateCurrentGroup(words: string[]): void {

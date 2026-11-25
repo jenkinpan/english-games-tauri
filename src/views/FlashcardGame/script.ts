@@ -1,17 +1,12 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { useAudio } from '@/composables/useAudio'
+import { useWordGroups, type WordGroup } from '@/composables/useWordGroups'
 
 // --- Types ---
 export interface Card {
   displayWord: string
   flipped: boolean
-}
-
-export interface WordGroup {
-  id: string
-  name: string
-  words: string[]
 }
 
 interface LocalStorageData {
@@ -31,15 +26,32 @@ export function useFlashcardGame() {
   const isInputHidden = ref(false)
   let timerInterval: NodeJS.Timeout | null = null
 
-  // [新增] 分组管理状态
-  const groups = ref<WordGroup[]>([])
-  const currentGroupId = ref<string | null>(null)
-  const showGroupModal = ref(false)
-  const groupNameInput = ref('')
-  const showDeleteConfirmModal = ref(false)
-  const isRenaming = ref(false)
-  const renamingGroupId = ref<string | null>(null)
-  const groupToDeleteId = ref<string | null>(null)
+  const {
+    groups,
+    currentGroupId,
+    showGroupModal,
+    groupNameInput,
+    showDeleteConfirmModal,
+    isRenaming,
+    openSaveGroupModal,
+    closeGroupModal,
+    saveGroup,
+    selectGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup,
+    cancelDeleteGroup,
+  } = useWordGroups({
+    defaultGroupName: '默认分组',
+    createGroupWords: () => Array(9).fill(''),
+    onSelectGroup: (g) => {
+      if (g) {
+        words.value = [...g.words]
+        initCards()
+      }
+    },
+    onChange: saveToLocalStorage,
+    onNameRequired: () => message('请输入分组名称', { title: '记忆卡片' }),
+  })
 
   // --- Computed ---
   const formattedTime = computed(() => {
@@ -258,105 +270,6 @@ export function useFlashcardGame() {
       }
     } catch (e) {
       console.error(e)
-    }
-  }
-
-  // --- Group Management ---
-  function openSaveGroupModal(renameId: string | null = null): void {
-    if (renameId) {
-      isRenaming.value = true
-      renamingGroupId.value = renameId
-      const group = groups.value.find((g) => g.id === renameId)
-      groupNameInput.value = group ? group.name : ''
-    } else {
-      isRenaming.value = false
-      renamingGroupId.value = null
-      groupNameInput.value = ''
-    }
-    showGroupModal.value = true
-  }
-
-  function closeGroupModal(): void {
-    showGroupModal.value = false
-    isRenaming.value = false
-    renamingGroupId.value = null
-  }
-
-  function saveGroup(): void {
-    const name = groupNameInput.value.trim()
-    if (!name) {
-      message('请输入分组名称', { title: '记忆卡片' })
-      return
-    }
-
-    if (isRenaming.value && renamingGroupId.value) {
-      // 重命名逻辑
-      const group = groups.value.find((g) => g.id === renamingGroupId.value)
-      if (group) {
-        group.name = name
-        saveToLocalStorage()
-      }
-    } else {
-      // 新建逻辑 - 创建空白单词数组
-      const newGroup: WordGroup = {
-        id: Date.now().toString(),
-        name: name,
-        words: Array(9).fill(''), // 新分组使用空白单词
-      }
-      groups.value.push(newGroup)
-      currentGroupId.value = newGroup.id
-      words.value = [...newGroup.words] // 切换到新分组的空白单词
-      initCards() // 更新卡片显示
-    }
-
-    saveToLocalStorage()
-    closeGroupModal()
-  }
-
-  function requestDeleteGroup(id: string): void {
-    groupToDeleteId.value = id
-    showDeleteConfirmModal.value = true
-  }
-
-  function confirmDeleteGroup(): void {
-    if (!groupToDeleteId.value) return
-
-    groups.value = groups.value.filter((g) => g.id !== groupToDeleteId.value)
-
-    // 如果删除后没有分组了,创建一个默认分组
-    if (groups.value.length === 0) {
-      const defaultGroup: WordGroup = {
-        id: Date.now().toString(),
-        name: '默认分组',
-        words: Array(9).fill(''),
-      }
-      groups.value.push(defaultGroup)
-      currentGroupId.value = defaultGroup.id
-      words.value = [...defaultGroup.words]
-    } else if (currentGroupId.value === groupToDeleteId.value) {
-      // 如果删除了当前选中的分组,选中第一个
-      currentGroupId.value = groups.value[0].id
-      words.value = [...groups.value[0].words]
-    }
-
-    initCards()
-    saveToLocalStorage()
-    showDeleteConfirmModal.value = false
-    groupToDeleteId.value = null
-  }
-
-  function cancelDeleteGroup(): void {
-    showDeleteConfirmModal.value = false
-    groupToDeleteId.value = null
-  }
-
-  function selectGroup(id: string): void {
-    const group = groups.value.find((g) => g.id === id)
-    if (group) {
-      currentGroupId.value = id
-      words.value = [...group.words]
-      initCards()
-      saveToLocalStorage()
     }
   }
 
