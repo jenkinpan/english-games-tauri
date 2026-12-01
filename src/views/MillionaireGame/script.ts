@@ -12,240 +12,33 @@ import { useAudio } from '@/composables/useAudio'
 import { buildTurnFlowPrompt, TURN_FLOW_STEPS } from './turnPrompt'
 import { coinsForAnswer, computeWarpTarget } from './balance'
 import { escapeHtml, sanitizeImportError } from './escape'
-import { getFreezeTargets, chooseShieldCandidate } from './rules'
-
-// --- Types ---
-export interface PathCell {
-  r: number
-  c: number
-}
-
-export interface BoardCell {
-  id: number
-  r: number
-  c: number
-  type: string
-  content: string | number
-  status: string
-  eventClass: string
-}
-
-export interface Player {
-  id: number
-  position: number
-  frozen: boolean
-  hasShield: boolean
-  justHitTrap: boolean
-  score: number
-  coins: number
-  canReroll: boolean
-  style: Record<string, string | number>
-}
-
-export interface ShopItem {
-  id: 'reroll' | 'shield' | 'freeze' | 'swap' | 'push'
-  icon: string
-  name: string
-  desc: string
-  cost: number
-  color: string
-}
-
-export interface Question {
-  id: string
-  q: string
-  a: string
-  difficulty?: number
-}
-
-export interface QuestionGroup {
-  id: string
-  name: string
-  questions: Question[]
-  timerSeconds?: number
-}
-
-const DEFAULT_TIMER_SECONDS = 15
-
-const DEFAULT_QUESTIONS: Question[] = [
-  { id: 'd1', q: 'apple', a: '苹果', difficulty: 1 },
-  { id: 'd2', q: 'banana', a: '香蕉', difficulty: 1 },
-  { id: 'd3', q: 'cat', a: '猫', difficulty: 1 },
-  { id: 'd4', q: 'dog', a: '狗', difficulty: 1 },
-  { id: 'd5', q: 'book', a: '书', difficulty: 1 },
-  { id: 'd6', q: 'pencil', a: '铅笔', difficulty: 1 },
-  { id: 'd7', q: 'school', a: '学校', difficulty: 1 },
-  { id: 'd8', q: 'teacher', a: '老师', difficulty: 1 },
-  { id: 'd9', q: 'water', a: '水', difficulty: 1 },
-  { id: 'd10', q: 'red', a: '红色', difficulty: 1 },
-  { id: 'd11', q: 'blue', a: '蓝色', difficulty: 1 },
-  { id: 'd12', q: 'happy', a: '开心的', difficulty: 1 },
-]
-
-export interface ModalButton {
-  text: string
-  class?: string
-  action?: () => void
-  callback?: () => void
-}
-
-export interface Chest {
-  type: string
-  gameType: string
-  icon: string
-  color: string
-  label: string
-}
-
-export interface ChestRewardDisplay {
-  type: string
-  icon: string
-  name: string
-  desc: string
-  effectVal: string
-  effectUnit: string
-  color: string
-  badgeBg: string
-  badgeColor: string
-  badgeText: string
-}
-
-export interface GameModal {
-  show: boolean
-  title: string
-  body: string
-  buttons: ModalButton[]
-}
-
-// --- Weighted random helper ---
-function weightedRandom<T extends { weight: number }>(items: T[]): T {
-  const total = items.reduce((sum, i) => sum + i.weight, 0)
-  let r = Math.random() * total
-  for (const item of items) {
-    r -= item.weight
-    if (r <= 0) return item
-  }
-  return items[items.length - 1]
-}
+import { getFreezeTargets } from './rules'
+import { buildPathMap, generateBoardCells } from './board'
+import {
+  DEFAULT_QUESTIONS,
+  DEFAULT_TIMER_SECONDS,
+  normalizeImportedGroups,
+  pickQuestion,
+} from './questions'
+import { buildChestPool, CHEST_REWARD_MAP, pickThreeChests } from './chests'
+import { canBuyItem, SHOP_ITEMS } from './shop'
+import type {
+  BoardCell,
+  Chest,
+  ChestRewardDisplay,
+  GameModal,
+  ModalButton,
+  PathCell,
+  Player,
+  QuestionGroup,
+  ShopItem,
+} from './types'
 
 // --- Composable Logic ---
 export function useGameLogic() {
   // --- Constants ---
-  const COLS = 8
-  const ROWS = 6
-  const PATH_MAP: PathCell[] = []
+  const PATH_MAP: PathCell[] = buildPathMap(8, 6)
   const STORAGE_KEY = 'millionaire_data_v2'
-
-  const CHEST_REWARD_MAP: Record<string, ChestRewardDisplay> = {
-    lucky: {
-      type: 'lucky',
-      icon: '💎',
-      name: '幸运宝石',
-      desc: '发现魔法宝石，传送前进 2 格！',
-      effectVal: '+2',
-      effectUnit: '格',
-      color: 'var(--ctp-green)',
-      badgeBg: 'color-mix(in srgb,var(--ctp-green) 20%,var(--ctp-surface0))',
-      badgeColor: 'var(--ctp-green)',
-      badgeText: '奖励',
-    },
-    shield: {
-      type: 'shield',
-      icon: '🛡️',
-      name: '神圣护盾',
-      desc: '获得魔法护盾！可以抵挡下一次陷阱或攻击。',
-      effectVal: '×1',
-      effectUnit: '护盾',
-      color: 'var(--ctp-sapphire)',
-      badgeBg: 'color-mix(in srgb,var(--ctp-sapphire) 20%,var(--ctp-surface0))',
-      badgeColor: 'var(--ctp-sapphire)',
-      badgeText: '奖励',
-    },
-    again: {
-      type: 'again',
-      icon: '⚡',
-      name: '魔力充盈',
-      desc: '魔力涌动！获得额外行动机会；若本回合已有额外回合则改为前进 2 格。',
-      effectVal: '+1',
-      effectUnit: '回合',
-      color: 'var(--ctp-yellow)',
-      badgeBg: 'color-mix(in srgb,var(--ctp-yellow) 20%,var(--ctp-surface0))',
-      badgeColor: 'var(--ctp-yellow)',
-      badgeText: '奖励',
-    },
-    bad: {
-      type: 'bad',
-      icon: '💣',
-      name: '魔法陷阱',
-      desc: '触发防御法阵，被击退 2 格！',
-      effectVal: '-2',
-      effectUnit: '格',
-      color: 'var(--ctp-red)',
-      badgeBg: 'color-mix(in srgb,var(--ctp-red) 20%,var(--ctp-surface0))',
-      badgeColor: 'var(--ctp-red)',
-      badgeText: '惩罚',
-    },
-    freeze: {
-      type: 'freeze',
-      icon: '💀',
-      name: '石化诅咒',
-      desc: '被石化了，下回合无法行动。',
-      effectVal: '-1',
-      effectUnit: '回合',
-      color: 'var(--ctp-blue)',
-      badgeBg: 'color-mix(in srgb,var(--ctp-blue) 20%,var(--ctp-surface0))',
-      badgeColor: 'var(--ctp-blue)',
-      badgeText: '惩罚',
-    },
-    freeze_spell: {
-      type: 'freeze_spell',
-      icon: '❄️',
-      name: '寒冰锁链',
-      desc: '获得石化术！选择一名对手将其石化一回合。',
-      effectVal: '×1',
-      effectUnit: '对手',
-      color: 'var(--ctp-sky)',
-      badgeBg: 'color-mix(in srgb,var(--ctp-sky) 20%,var(--ctp-surface0))',
-      badgeColor: 'var(--ctp-sky)',
-      badgeText: '特殊',
-    },
-    attack: {
-      type: 'attack',
-      icon: '☄️',
-      name: '陨石术',
-      desc: '召唤陨石锁定最近的对手！对手后退 2 格。',
-      effectVal: '-2',
-      effectUnit: '对手',
-      color: 'var(--ctp-mauve)',
-      badgeBg: 'color-mix(in srgb,var(--ctp-mauve) 20%,var(--ctp-surface0))',
-      badgeColor: 'var(--ctp-mauve)',
-      badgeText: '特殊',
-    },
-    empty: {
-      type: 'empty',
-      icon: '📦',
-      name: '空宝箱',
-      desc: '这个宝箱里什么都没有，回合结束。',
-      effectVal: '0',
-      effectUnit: '',
-      color: 'var(--ctp-overlay1)',
-      badgeBg: 'color-mix(in srgb,var(--ctp-overlay1) 20%,var(--ctp-surface0))',
-      badgeColor: 'var(--ctp-overlay1)',
-      badgeText: '无',
-    },
-  }
-
-  for (let r = 1; r <= ROWS; r++) {
-    if (r % 2 !== 0) {
-      for (let c = 1; c <= COLS; c++) {
-        PATH_MAP.push({ r, c })
-      }
-    } else {
-      for (let c = COLS; c >= 1; c--) {
-        PATH_MAP.push({ r, c })
-      }
-    }
-  }
 
   // --- State ---
   const boardCells = ref<BoardCell[]>([])
@@ -303,55 +96,12 @@ export function useGameLogic() {
   })
   const chestPhase = ref<'pick' | 'opening' | 'reward'>('pick')
   const chestReward = ref<ChestRewardDisplay | null>(null)
-  const chestThemeIdx = ref(0)
   const selectedChest = ref(-1)
   let pendingChestCallback: (() => void) | null = null
 
   const showDeleteGroupConfirm = ref(false)
   const groupToDeleteId = ref<string | null>(null)
 
-  const SHOP_ITEMS: ShopItem[] = [
-    {
-      id: 'reroll',
-      icon: 'fas fa-redo',
-      name: '再投一次',
-      desc: '下一次掷骰后可选择重投点数',
-      cost: 5,
-      color: 'var(--ctp-yellow)',
-    },
-    {
-      id: 'shield',
-      icon: 'fas fa-shield-alt',
-      name: '魔法护盾',
-      desc: '立即获得一个护盾，抵挡下一次伤害',
-      cost: 8,
-      color: 'var(--ctp-sapphire)',
-    },
-    {
-      id: 'freeze',
-      icon: 'fas fa-snowflake',
-      name: '寒冰锁链',
-      desc: '选择一名对手将其石化一回合',
-      cost: 12,
-      color: 'var(--ctp-sky)',
-    },
-    {
-      id: 'swap',
-      icon: 'fas fa-people-arrows',
-      name: '移形换位',
-      desc: '与任意对手交换位置',
-      cost: 10,
-      color: 'var(--ctp-mauve)',
-    },
-    {
-      id: 'push',
-      icon: 'fas fa-arrow-left',
-      name: '击退术',
-      desc: '让一名对手后退 2 格',
-      cost: 8,
-      color: 'var(--ctp-peach)',
-    },
-  ]
   const showShop = ref(false)
   const isOverlayOpen = computed(
     () =>
@@ -544,92 +294,6 @@ export function useGameLogic() {
     if (gameLog.value.length > 25) gameLog.value.pop()
   }
 
-  function buildChestPool(p: Player): {
-    gameType: string
-    icon: string
-    color: string
-    label: string
-    reward: ChestRewardDisplay
-    weight: number
-  }[] {
-    const positions = players.value.map((pl) => pl.position)
-    const maxPos = Math.max(...positions)
-    const avgPos =
-      positions.reduce((s, v) => s + v, 0) / Math.max(1, positions.length)
-    const isTrailing = players.value.length > 1 && maxPos - p.position >= 4
-    const isLeading = players.value.length > 1 && p.position - avgPos >= 5
-
-    const w = (trail: number, normal: number, lead: number): number =>
-      isTrailing ? trail : isLeading ? lead : normal
-
-    return [
-      {
-        gameType: 'empty',
-        icon: 'fas fa-question',
-        color: 'var(--ctp-overlay1)',
-        label: '空宝箱 (无事发生)',
-        reward: CHEST_REWARD_MAP.empty,
-        weight: w(8, 15, 18),
-      },
-      {
-        gameType: 'lucky',
-        icon: 'fas fa-gem',
-        color: 'var(--ctp-green)',
-        label: '幸运宝石 (前进2格)',
-        reward: CHEST_REWARD_MAP.lucky,
-        weight: w(35, 25, 10),
-      },
-      {
-        gameType: p.hasShield ? 'lucky' : 'shield',
-        icon: 'fas fa-shield-alt',
-        color: 'var(--ctp-sapphire)',
-        label: p.hasShield ? '魔法宝石 (前进2格)' : '神圣护盾 (抵挡伤害)',
-        reward: p.hasShield ? CHEST_REWARD_MAP.lucky : CHEST_REWARD_MAP.shield,
-        weight: w(20, 15, 8),
-      },
-      {
-        gameType: 'again',
-        icon: 'fas fa-bolt',
-        color: 'var(--ctp-yellow)',
-        label: '魔力充盈 (额外回合)',
-        reward: CHEST_REWARD_MAP.again,
-        weight: w(22, 18, 10),
-      },
-      {
-        gameType: 'bad',
-        icon: 'fas fa-bomb',
-        color: 'var(--ctp-red)',
-        label: '魔法陷阱 (后退2格)',
-        reward: CHEST_REWARD_MAP.bad,
-        weight: w(10, 20, 28),
-      },
-      {
-        gameType: 'freeze',
-        icon: 'fas fa-skull',
-        color: 'var(--ctp-blue)',
-        label: '石化诅咒 (暂停一回合)',
-        reward: CHEST_REWARD_MAP.freeze,
-        weight: w(5, 10, 16),
-      },
-      {
-        gameType: 'attack',
-        icon: 'fas fa-meteor',
-        color: 'var(--ctp-mauve)',
-        label: '陨石术 (砸向榜首对手)',
-        reward: CHEST_REWARD_MAP.attack,
-        weight: w(14, 10, 6),
-      },
-      {
-        gameType: 'freeze_spell',
-        icon: 'fas fa-snowflake',
-        color: 'var(--ctp-sky)',
-        label: '寒冰锁链 (石化一名对手)',
-        reward: CHEST_REWARD_MAP.freeze_spell,
-        weight: w(18, 12, 6),
-      },
-    ]
-  }
-
   // --- Game Logic ---
   function getPlayerIcon(id: number): string {
     const icons = [
@@ -692,86 +356,7 @@ export function useGameLogic() {
   }
 
   function generateBoard(): void {
-    const totalCells = PATH_MAP.length
-    let consecutiveNegativeCount = 0
-    let positiveCount = 0
-    let negativeCount = 0
-    let shieldCount = 0
-
-    boardCells.value = PATH_MAP.map((pos, i) => {
-      let type = 'normal'
-      let content: string | number = i
-      let status = 'unknown'
-      let eventClass = ''
-
-      if (i === 0) {
-        status = 'start'
-        content = 'fas fa-flag-checkered'
-      } else if (i === totalCells - 1) {
-        status = 'end'
-        content = 'fas fa-trophy'
-      } else {
-        const r = Math.random()
-        const isEarlyGame = i > 0 && i <= 25
-        const isSafeZone = i > 0 && i <= 15
-        const forceSafe = consecutiveNegativeCount >= 2
-        const isWinningZone = i >= totalCells - 5
-
-        if (isWinningZone && Math.random() < 0.15 && !forceSafe) {
-          type = 'warp_win'
-        } else if (isEarlyGame && Math.random() < 0.15 && !forceSafe) {
-          type = 'shield'
-        } else {
-          if (isSafeZone) {
-            if (r < 0.2) type = 'lucky'
-            else if (r < 0.35 && !forceSafe) type = 'attack'
-            else if (r < 0.45) type = 'again'
-          } else {
-            if (forceSafe) {
-              if (r < 0.3) type = 'lucky'
-              else if (r < 0.5) type = 'again'
-              else type = 'normal'
-            } else {
-              const balanceForceSafe = negativeCount - positiveCount >= 3
-              if (balanceForceSafe) {
-                if (r < 0.35) type = 'lucky'
-                else if (r < 0.55) type = 'again'
-                else type = 'normal'
-              } else if (r < 0.15) type = 'lucky'
-              else if (r < 0.3) type = 'bad'
-              else if (r < 0.4) {
-                if (i >= 25) type = 'freeze'
-              } else if (r < 0.5) type = 'freeze_spell'
-              else if (r < 0.6) type = 'attack'
-              else if (r < 0.65) type = 'again'
-            }
-          }
-        }
-      }
-
-      const isNegative = ['bad', 'freeze', 'attack', 'freeze_spell'].includes(
-        type,
-      )
-      if (isNegative) {
-        consecutiveNegativeCount++
-        negativeCount++
-      } else {
-        consecutiveNegativeCount = 0
-        if (['shield', 'lucky', 'again', 'warp_win'].includes(type)) {
-          positiveCount++
-          if (type === 'shield') shieldCount++
-        }
-      }
-
-      return { id: i, r: pos.r, c: pos.c, type, content, status, eventClass }
-    })
-
-    while (shieldCount < 2) {
-      const cand = chooseShieldCandidate(boardCells.value)
-      if (!cand) break
-      cand.type = 'shield'
-      shieldCount++
-    }
+    boardCells.value = generateBoardCells(PATH_MAP)
   }
 
   function createPlayers(): void {
@@ -1057,19 +642,12 @@ export function useGameLogic() {
   }
 
   function showQuestion(posIndex: number, lastPos: number): void {
-    const qList = activeQuestions.value
-    const counts = qList.map((q) => questionUseCount.value.get(q.id) ?? 0)
-    const minCount = Math.min(...counts)
-    const available = qList.filter(
-      (q) => (questionUseCount.value.get(q.id) ?? 0) === minCount,
+    const { question: q, useCount } = pickQuestion(
+      activeQuestions.value,
+      questionUseCount.value,
     )
-    const q = available[Math.floor(Math.random() * available.length)]
-    if (q.id !== 'default') {
-      questionUseCount.value.set(
-        q.id,
-        (questionUseCount.value.get(q.id) ?? 0) + 1,
-      )
-    }
+    questionUseCount.value = useCount
+    if (!q) return
     const diff = Math.max(1, Math.min(3, q.difficulty ?? 1))
     const stars = '★'.repeat(diff) + '☆'.repeat(3 - diff)
     const reward = diff * 10
@@ -1175,64 +753,15 @@ export function useGameLogic() {
 
     SFX.magic()
 
-    const pool = buildChestPool(p)
-
-    const positiveTypes = ['shield', 'lucky', 'again']
-    const negativeTypes = ['bad', 'freeze', 'attack']
-    const chests: Chest[] = []
-    let attempts = 0
-
-    while (chests.length < 3 && attempts < 100) {
-      attempts++
-      const poolItem = weightedRandom(pool)
-      if (
-        poolItem.gameType !== 'lucky' &&
-        poolItem.gameType !== 'empty' &&
-        chests.some((c) => c.gameType === poolItem.gameType)
-      )
-        continue
-
-      chests.push({
-        type: poolItem.gameType,
-        gameType: poolItem.gameType,
-        icon: poolItem.icon,
-        color: poolItem.color,
-        label: poolItem.label,
-      })
-    }
-
-    const hasPositive = chests.some((c) => positiveTypes.includes(c.gameType))
-    if (!hasPositive && chests.length === 3) {
-      chests[Math.floor(Math.random() * 3)] = {
-        type: 'lucky',
-        gameType: 'lucky',
-        icon: 'fas fa-gem',
-        color: 'var(--ctp-green)',
-        label: '幸运宝石 (前进2格)',
-      }
-    }
-
-    const negCount = chests.filter((c) =>
-      negativeTypes.includes(c.gameType),
-    ).length
-    if (negCount > 1) {
-      for (let i = 0; i < chests.length; i++) {
-        if (negativeTypes.includes(chests[i].gameType)) {
-          chests[i] = {
-            type: 'again',
-            gameType: 'again',
-            icon: 'fas fa-bolt',
-            color: 'var(--ctp-yellow)',
-            label: '魔力充盈 (额外回合)',
-          }
-          break
-        }
-      }
-    }
+    const pool = buildChestPool(
+      players.value.map((pl) => pl.position),
+      p.position,
+      p.hasShield,
+    )
+    const chests = pickThreeChests(pool)
 
     chestPhase.value = 'pick'
     chestReward.value = null
-    chestThemeIdx.value = Math.floor(Math.random() * 3)
     selectedChest.value = -1
     chestModal.title = '<i class="fas fa-gift"></i> 命运宝箱'
     chestModal.chests = chests
@@ -1258,7 +787,6 @@ export function useGameLogic() {
     if (chestPhase.value !== 'pick') return
     if (selectedChest.value >= 0) return
     selectedChest.value = index
-    chestThemeIdx.value = index
 
     later(() => {
       chestPhase.value = 'opening'
@@ -1288,46 +816,99 @@ export function useGameLogic() {
     }
   }
 
-  // Single-target attack — keep modal only for shield decision
-  function handleSingleAttack(victim: Player): void {
-    if (victim.hasShield) {
+  function askShield(opts: {
+    victim: Player
+    title: string
+    body: string
+    useShieldText: string
+    refuseText: string
+    refuseClass: string
+    onUseShield: () => void
+    onRefuse: () => void
+    onNoShield: () => void
+  }): void {
+    if (opts.victim.hasShield) {
       SFX.shield()
-      showModal(
-        '<i class="fas fa-meteor"></i> 紧急防御',
-        `<strong>玩家 ${victim.id}</strong> 遭到 <strong style="color:var(--ctp-red)">陨石术</strong>是否消耗护盾防御？`,
-        [
-          {
-            text: '使用护盾 (无伤)',
-            class: 'btn-green',
-            action: () => {
-              victim.hasShield = false
-              closeModal()
-              SFX.shield()
-              addLog(`🛡️ P${victim.id} 护盾抵挡陨石`)
-              updatePlayerVisuals()
-              nextPlayer()
-            },
+      showModal(opts.title, opts.body, [
+        {
+          text: opts.useShieldText,
+          class: 'btn-green',
+          action: () => {
+            opts.victim.hasShield = false
+            closeModal()
+            SFX.shield()
+            opts.onUseShield()
           },
-          {
-            text: '不使用 (后退)',
-            class: 'btn-red',
-            action: () => {
-              victim.position = Math.max(0, victim.position - 2)
-              updatePlayerVisuals()
-              closeModal()
-              addLog(`☄️ P${victim.id} 被陨石击退 -2`)
-              nextPlayer()
-            },
+        },
+        {
+          text: opts.refuseText,
+          class: opts.refuseClass,
+          action: () => {
+            closeModal()
+            opts.onRefuse()
           },
-        ],
-      )
+        },
+      ])
     } else {
-      SFX.wrong()
-      victim.position = Math.max(0, victim.position - 2)
-      updatePlayerVisuals()
-      addLog(`☄️ P${victim.id} 被陨石击退 -2`)
-      nextPlayer()
+      opts.onNoShield()
     }
+  }
+
+  function pickOpponent(opts: {
+    targets: Player[]
+    title: string
+    body: string
+    onSelect: (target: Player) => void
+    showCancel?: boolean
+  }): void {
+    if (opts.targets.length === 0) return
+    const buttons = opts.targets.map((t) => ({
+      text: `玩家 ${t.id}`,
+      class: 'btn-blue',
+      action: () => {
+        closeModal()
+        opts.onSelect(t)
+      },
+    }))
+    if (opts.showCancel) {
+      buttons.push({
+        text: '<i class="fas fa-times"></i> 取消',
+        class: 'btn-gray',
+        action: () => {
+          closeModal()
+        },
+      })
+    }
+    showModal(opts.title, opts.body, buttons)
+  }
+
+  function handleSingleAttack(victim: Player): void {
+    askShield({
+      victim,
+      title: '<i class="fas fa-meteor"></i> 紧急防御',
+      body: `<strong>玩家 ${victim.id}</strong> 遭到 <strong style="color:var(--ctp-red)">陨石术</strong>是否消耗护盾防御？`,
+      useShieldText: '使用护盾 (无伤)',
+      refuseText: '不使用 (后退)',
+      refuseClass: 'btn-red',
+      onUseShield: () => {
+        addLog(`🛡️ P${victim.id} 护盾抵挡陨石`)
+        updatePlayerVisuals()
+        nextPlayer()
+      },
+      onRefuse: () => {
+        victim.position = Math.max(0, victim.position - 2)
+        updatePlayerVisuals()
+        addLog(`☄️ P${victim.id} 被陨石击退 -2`)
+        nextPlayer()
+      },
+      onNoShield: () => {
+        SFX.wrong()
+        victim.position = Math.max(0, victim.position - 2)
+        updatePlayerVisuals()
+        addLog(`☄️ P${victim.id} 被陨石击退 -2`)
+        nextPlayer()
+      },
+    })
   }
 
   // Freeze spell — keep modal only for target selection and shield decision
@@ -1340,20 +921,14 @@ export function useGameLogic() {
       return
     }
 
-    const buttons = targets.map((p) => ({
-      text: `玩家 ${p.id}`,
-      class: 'btn-blue',
-      action: () => {
-        closeModal()
+    pickOpponent({
+      targets,
+      title: '<i class="fas fa-snowflake"></i> 选择目标',
+      body: '获得石化术！请选择一位玩家进行石化：',
+      onSelect: (p) => {
         applyFreezeSpell(p)
       },
-    }))
-
-    showModal(
-      '<i class="fas fa-snowflake"></i> 选择目标',
-      '获得石化术！请选择一位玩家进行石化：',
-      buttons,
-    )
+    })
   }
 
   function applyFreezeSpell(victim: Player) {
@@ -1361,41 +936,29 @@ export function useGameLogic() {
       nextPlayer()
       return
     }
-    if (victim.hasShield) {
-      SFX.shield()
-      showModal(
-        '<i class="fas fa-shield-alt"></i> 紧急防御',
-        `<strong>玩家 ${victim.id}</strong> 被石化术锁定！是否消耗护盾抵挡？`,
-        [
-          {
-            text: '使用护盾 (抵挡)',
-            class: 'btn-green',
-            action: () => {
-              victim.hasShield = false
-              closeModal()
-              SFX.shield()
-              addLog(`🛡️ P${victim.id} 护盾抵挡石化术`)
-              nextPlayer()
-            },
-          },
-          {
-            text: '不使用 (接受石化)',
-            class: 'btn-gray',
-            action: () => {
-              closeModal()
-              victim.frozen = true
-              addLog(`💀 P${victim.id} 被石化`)
-              nextPlayer()
-            },
-          },
-        ],
-      )
-    } else {
-      SFX.wrong()
-      victim.frozen = true
-      addLog(`💀 P${victim.id} 被石化`)
-      nextPlayer()
-    }
+    askShield({
+      victim,
+      title: '<i class="fas fa-shield-alt"></i> 紧急防御',
+      body: `<strong>玩家 ${victim.id}</strong> 被石化术锁定！是否消耗护盾抵挡？`,
+      useShieldText: '使用护盾 (抵挡)',
+      refuseText: '不使用 (接受石化)',
+      refuseClass: 'btn-gray',
+      onUseShield: () => {
+        addLog(`🛡️ P${victim.id} 护盾抵挡石化术`)
+        nextPlayer()
+      },
+      onRefuse: () => {
+        victim.frozen = true
+        addLog(`💀 P${victim.id} 被石化`)
+        nextPlayer()
+      },
+      onNoShield: () => {
+        SFX.wrong()
+        victim.frozen = true
+        addLog(`💀 P${victim.id} 被石化`)
+        nextPlayer()
+      },
+    })
   }
 
   // executeEventEffect — no notification-only modals; effects fire immediately
@@ -1467,79 +1030,57 @@ export function useGameLogic() {
       case 'bad':
         cell.eventClass = 'event-bad'
         cell.content = 'fas fa-bomb'
-        if (p.hasShield) {
-          SFX.shield()
-          showModal(
-            '<i class="fas fa-bomb"></i> 魔法陷阱触发',
-            `<strong>玩家 ${p.id}</strong> 触发了 <strong style="color:var(--ctp-red)">魔法陷阱</strong>是否消耗护盾防御？`,
-            [
-              {
-                text: '使用护盾 (无伤)',
-                class: 'btn-green',
-                action: () => {
-                  p.hasShield = false
-                  closeModal()
-                  addLog(`🛡️ P${p.id} 护盾挡陷阱`)
-                  nextPlayer()
-                },
-              },
-              {
-                text: '不使用 (后退)',
-                class: 'btn-red',
-                action: () => {
-                  p.justHitTrap = true
-                  closeModal()
-                  addLog(`💣 P${p.id} 触发陷阱 -2格`)
-                  simpleMove(-2, true)
-                },
-              },
-            ],
-          )
-        } else {
-          SFX.wrong()
-          addLog(`💣 P${p.id} 触发陷阱 -2格`)
-          p.justHitTrap = true
-          simpleMove(-2, true)
-        }
+        askShield({
+          victim: p,
+          title: '<i class="fas fa-bomb"></i> 魔法陷阱触发',
+          body: `<strong>玩家 ${p.id}</strong> 触发了 <strong style="color:var(--ctp-red)">魔法陷阱</strong>是否消耗护盾防御？`,
+          useShieldText: '使用护盾 (无伤)',
+          refuseText: '不使用 (后退)',
+          refuseClass: 'btn-red',
+          onUseShield: () => {
+            addLog(`🛡️ P${p.id} 护盾挡陷阱`)
+            nextPlayer()
+          },
+          onRefuse: () => {
+            p.justHitTrap = true
+            addLog(`💣 P${p.id} 触发陷阱 -2格`)
+            simpleMove(-2, true)
+          },
+          onNoShield: () => {
+            SFX.wrong()
+            addLog(`💣 P${p.id} 触发陷阱 -2格`)
+            p.justHitTrap = true
+            simpleMove(-2, true)
+          },
+        })
         break
 
       case 'freeze':
         cell.eventClass = 'event-freeze'
         cell.content = 'fas fa-skull'
-        if (p.hasShield) {
-          SFX.shield()
-          showModal(
-            '<i class="fas fa-skull"></i> 石化诅咒触发',
-            `<strong>玩家 ${p.id}</strong> 触发了 <strong style="color:var(--ctp-blue)">石化诅咒</strong>是否消耗护盾防御？`,
-            [
-              {
-                text: '使用护盾 (抵挡)',
-                class: 'btn-green',
-                action: () => {
-                  p.hasShield = false
-                  closeModal()
-                  addLog(`🛡️ P${p.id} 护盾挡石化`)
-                  nextPlayer()
-                },
-              },
-              {
-                text: '不使用 (接受石化)',
-                class: 'btn-gray',
-                action: () => {
-                  closeModal()
-                  p.frozen = true
-                  addLog(`💀 P${p.id} 被石化`)
-                  nextPlayer()
-                },
-              },
-            ],
-          )
-        } else {
-          SFX.wrong()
-          addLog(`💀 P${p.id} 被石化`)
-          p.frozen = true
-          nextPlayer()
-        }
+        askShield({
+          victim: p,
+          title: '<i class="fas fa-skull"></i> 石化诅咒触发',
+          body: `<strong>玩家 ${p.id}</strong> 触发了 <strong style="color:var(--ctp-blue)">石化诅咒</strong>是否消耗护盾防御？`,
+          useShieldText: '使用护盾 (抵挡)',
+          refuseText: '不使用 (接受石化)',
+          refuseClass: 'btn-gray',
+          onUseShield: () => {
+            addLog(`🛡️ P${p.id} 护盾挡石化`)
+            nextPlayer()
+          },
+          onRefuse: () => {
+            p.frozen = true
+            addLog(`💀 P${p.id} 被石化`)
+            nextPlayer()
+          },
+          onNoShield: () => {
+            SFX.wrong()
+            addLog(`💀 P${p.id} 被石化`)
+            p.frozen = true
+            nextPlayer()
+          },
+        })
         break
 
       case 'again':
@@ -1647,10 +1188,9 @@ export function useGameLogic() {
     if (!p) return
     const item = SHOP_ITEMS.find((s) => s.id === itemId)
     if (!item) return
-    if (p.coins < item.cost) return
+    if (!canBuyItem(item, p, players.value)) return
 
     if (itemId === 'reroll') {
-      if (p.canReroll) return
       p.coins -= item.cost
       p.canReroll = true
       addLog(`🛒 P${p.id} 购买再投一次 -${item.cost}金币`)
@@ -1659,7 +1199,6 @@ export function useGameLogic() {
     }
 
     if (itemId === 'shield') {
-      if (p.hasShield) return
       p.coins -= item.cost
       p.hasShield = true
       SFX.shield()
@@ -1670,41 +1209,29 @@ export function useGameLogic() {
 
     if (itemId === 'freeze') {
       const targets = players.value.filter((pl) => pl.id !== p.id && !pl.frozen)
-      if (targets.length === 0) return
       closeShop()
-      const buttons = targets.map((t) => ({
-        text: `玩家 ${t.id}`,
-        class: 'btn-blue',
-        action: () => {
-          closeModal()
+      pickOpponent({
+        targets,
+        title: '<i class="fas fa-snowflake"></i> 选择石化目标',
+        body: `<div style="color:var(--ctp-overlay1);font-size:1rem">花费 ${item.cost} 金币石化一名对手`,
+        showCancel: true,
+        onSelect: (t) => {
           p.coins -= item.cost
           addLog(`🛒 P${p.id} 购买寒冰锁链 → P${t.id}`)
           shopApplyFreeze(t)
         },
-      }))
-      buttons.push({
-        text: '<i class="fas fa-times"></i> 取消',
-        class: 'btn-gray',
-        action: () => {
-          closeModal()
-        },
       })
-      showModal(
-        '<i class="fas fa-snowflake"></i> 选择石化目标',
-        `<div style="color:var(--ctp-overlay1);font-size:1rem">花费 ${item.cost} 金币石化一名对手`,
-        buttons,
-      )
     }
 
     if (itemId === 'swap') {
       const targets = players.value.filter((pl) => pl.id !== p.id)
-      if (targets.length === 0) return
       closeShop()
-      const buttons = targets.map((t) => ({
-        text: `玩家 ${t.id}`,
-        class: 'btn-blue',
-        action: () => {
-          closeModal()
+      pickOpponent({
+        targets,
+        title: '<i class="fas fa-people-arrows"></i> 选择交换目标',
+        body: `<div style="color:var(--ctp-overlay1);font-size:1rem">花费 ${item.cost} 金币与一名对手交换位置</div>`,
+        showCancel: true,
+        onSelect: (t) => {
           p.coins -= item.cost
           const tmp = p.position
           p.position = t.position
@@ -1715,120 +1242,72 @@ export function useGameLogic() {
             handleWin(p.id)
           }
         },
-      }))
-      buttons.push({
-        text: '<i class="fas fa-times"></i> 取消',
-        class: 'btn-gray',
-        action: () => {
-          closeModal()
-        },
       })
-      showModal(
-        '<i class="fas fa-people-arrows"></i> 选择交换目标',
-        `<div style="color:var(--ctp-overlay1);font-size:1rem">花费 ${item.cost} 金币与一名对手交换位置</div>`,
-        buttons,
-      )
     }
 
     if (itemId === 'push') {
       const targets = players.value.filter((pl) => pl.id !== p.id)
-      if (targets.length === 0) return
       closeShop()
-      const buttons = targets.map((t) => ({
-        text: `玩家 ${t.id}`,
-        class: 'btn-blue',
-        action: () => {
-          closeModal()
+      pickOpponent({
+        targets,
+        title: '<i class="fas fa-arrow-left"></i> 选择击退目标',
+        body: `<div style="color:var(--ctp-overlay1);font-size:1rem">花费 ${item.cost} 金币让一名对手后退 2 格</div>`,
+        showCancel: true,
+        onSelect: (t) => {
           p.coins -= item.cost
           addLog(`🛒 P${p.id} 购买击退术 → P${t.id}`)
           shopApplyPush(t)
         },
-      }))
-      buttons.push({
-        text: '<i class="fas fa-times"></i> 取消',
-        class: 'btn-gray',
-        action: () => {
-          closeModal()
-        },
       })
-      showModal(
-        '<i class="fas fa-arrow-left"></i> 选择击退目标',
-        `<div style="color:var(--ctp-overlay1);font-size:1rem">花费 ${item.cost} 金币让一名对手后退 2 格</div>`,
-        buttons,
-      )
     }
   }
 
   function shopApplyFreeze(victim: Player): void {
-    if (victim.hasShield) {
-      SFX.shield()
-      showModal(
-        '<i class="fas fa-shield-alt"></i> 紧急防御',
-        `<strong>玩家 ${victim.id}</strong> 被寒冰锁链锁定！是否消耗护盾抵挡？`,
-        [
-          {
-            text: '使用护盾 (抵挡)',
-            class: 'btn-green',
-            action: () => {
-              victim.hasShield = false
-              closeModal()
-              SFX.shield()
-              addLog(`🛡️ P${victim.id} 护盾抵挡寒冰锁链`)
-            },
-          },
-          {
-            text: '不使用 (接受石化)',
-            class: 'btn-gray',
-            action: () => {
-              closeModal()
-              victim.frozen = true
-              addLog(`💀 P${victim.id} 被石化`)
-            },
-          },
-        ],
-      )
-    } else {
-      SFX.wrong()
-      victim.frozen = true
-      addLog(`💀 P${victim.id} 被石化`)
-    }
+    askShield({
+      victim,
+      title: '<i class="fas fa-shield-alt"></i> 紧急防御',
+      body: `<strong>玩家 ${victim.id}</strong> 被寒冰锁链锁定！是否消耗护盾抵挡？`,
+      useShieldText: '使用护盾 (抵挡)',
+      refuseText: '不使用 (接受石化)',
+      refuseClass: 'btn-gray',
+      onUseShield: () => {
+        addLog(`🛡️ P${victim.id} 护盾抵挡寒冰锁链`)
+      },
+      onRefuse: () => {
+        victim.frozen = true
+        addLog(`💀 P${victim.id} 被石化`)
+      },
+      onNoShield: () => {
+        SFX.wrong()
+        victim.frozen = true
+        addLog(`💀 P${victim.id} 被石化`)
+      },
+    })
   }
 
   function shopApplyPush(victim: Player): void {
-    if (victim.hasShield) {
-      SFX.shield()
-      showModal(
-        '<i class="fas fa-shield-alt"></i> 紧急防御',
-        `<strong>玩家 ${victim.id}</strong> 被击退术锁定！是否消耗护盾抵挡？`,
-        [
-          {
-            text: '使用护盾 (无伤)',
-            class: 'btn-green',
-            action: () => {
-              victim.hasShield = false
-              closeModal()
-              SFX.shield()
-              addLog(`🛡️ P${victim.id} 护盾抵挡击退术`)
-            },
-          },
-          {
-            text: '不使用 (后退)',
-            class: 'btn-red',
-            action: () => {
-              closeModal()
-              victim.position = Math.max(0, victim.position - 2)
-              updatePlayerVisuals()
-              addLog(`☄️ P${victim.id} 被击退 -2`)
-            },
-          },
-        ],
-      )
-    } else {
-      SFX.wrong()
-      victim.position = Math.max(0, victim.position - 2)
-      updatePlayerVisuals()
-      addLog(`☄️ P${victim.id} 被击退 -2`)
-    }
+    askShield({
+      victim,
+      title: '<i class="fas fa-shield-alt"></i> 紧急防御',
+      body: `<strong>玩家 ${victim.id}</strong> 被击退术锁定！是否消耗护盾抵挡？`,
+      useShieldText: '使用护盾 (无伤)',
+      refuseText: '不使用 (后退)',
+      refuseClass: 'btn-red',
+      onUseShield: () => {
+        addLog(`🛡️ P${victim.id} 护盾抵挡击退术`)
+      },
+      onRefuse: () => {
+        victim.position = Math.max(0, victim.position - 2)
+        updatePlayerVisuals()
+        addLog(`☄️ P${victim.id} 被击退 -2`)
+      },
+      onNoShield: () => {
+        SFX.wrong()
+        victim.position = Math.max(0, victim.position - 2)
+        updatePlayerVisuals()
+        addLog(`☄️ P${victim.id} 被击退 -2`)
+      },
+    })
   }
 
   function showModal(
@@ -1996,31 +1475,8 @@ export function useGameLogic() {
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result))
-          const incoming: QuestionGroup[] = Array.isArray(parsed)
-            ? parsed
-            : [parsed]
-          let added = 0
-          incoming.forEach((g) => {
-            if (!g || !Array.isArray(g.questions)) return
-            const newGroup: QuestionGroup = {
-              id: Date.now().toString() + '_' + added,
-              name: (g.name || '导入分组') + ' (导入)',
-              timerSeconds: g.timerSeconds ?? DEFAULT_TIMER_SECONDS,
-              questions: g.questions
-                .filter((q: any) => q && typeof q.q === 'string')
-                .map((q: any, i: number) => ({
-                  id: Date.now().toString() + '_' + added + '_' + i,
-                  q: String(q.q),
-                  a: String(q.a ?? ''),
-                  difficulty: Math.max(
-                    1,
-                    Math.min(3, Number(q.difficulty) || 1),
-                  ),
-                })),
-            }
-            questionGroups.value.push(newGroup)
-            added++
-          })
+          const { groups, added } = normalizeImportedGroups(parsed)
+          questionGroups.value.push(...groups)
           if (added > 0) {
             currentGroupId.value =
               questionGroups.value[questionGroups.value.length - 1].id
@@ -2109,7 +1565,6 @@ export function useGameLogic() {
     chestModal,
     chestPhase,
     chestReward,
-    chestThemeIdx,
     selectedChest,
     selectChest,
     handleRewardContinue,
