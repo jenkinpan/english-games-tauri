@@ -10,27 +10,31 @@ test('coinsForAnswer: 难度1-3 分别得 3/6/9 金币', () => {
 })
 
 test('computeWarpTarget: 领先时前进 5 格', () => {
-  assert.equal(computeWarpTarget(30, [20, 25], 48), 35)
+  assert.equal(computeWarpTarget(30, [20, 25], 47), 35)
 })
 
 test('computeWarpTarget: 并列领先时前进 5 格', () => {
-  assert.equal(computeWarpTarget(30, [30, 20], 48), 35)
+  assert.equal(computeWarpTarget(30, [30, 20], 47), 35)
 })
 
 test('computeWarpTarget: 明显落后(差>2)时反超领先者 1 格', () => {
-  assert.equal(computeWarpTarget(10, [20, 15], 48), 21)
+  assert.equal(computeWarpTarget(10, [20, 15], 47), 21)
 })
 
 test('computeWarpTarget: 落后 1~2 格时前进 5 格', () => {
-  assert.equal(computeWarpTarget(18, [20, 15], 48), 23)
-  assert.equal(computeWarpTarget(19, [20, 15], 48), 24)
+  assert.equal(computeWarpTarget(18, [20, 15], 47), 23)
+  assert.equal(computeWarpTarget(19, [20, 15], 47), 24)
 })
 
 test('computeWarpTarget: 目标不超过终点前一格', () => {
-  assert.equal(computeWarpTarget(10, [46, 40], 48), 47)
-  assert.equal(computeWarpTarget(45, [40, 30], 48), 47)
+  assert.equal(computeWarpTarget(10, [46, 40], 47), 46)
+  assert.equal(computeWarpTarget(45, [40, 30], 47), 46)
+})
+
+test('computeWarpTarget: 已在终点前一格时冲线获胜', () => {
+  assert.equal(computeWarpTarget(46, [40, 30], 47), 47)
 })
 
 test('computeWarpTarget: 无对手时前进 5 格', () => {
-  assert.equal(computeWarpTarget(20, [], 48), 25)
+  assert.equal(computeWarpTarget(20, [], 47), 25)
 })

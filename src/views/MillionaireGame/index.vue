@@ -50,7 +50,7 @@
           <button class="btn btn-mauve btn-sm" @click="showSettings = true">
             <i class="fas fa-book"></i> 题库管理
           </button>
-          <button class="btn btn-red btn-sm" @click="resetGame">
+          <button class="btn btn-red btn-sm" @click="confirmReset">
             <i class="fas fa-redo"></i> 重置
           </button>
         </div>
@@ -146,7 +146,7 @@
             >
               <button
                 class="btn btn-green"
-                @click="changePlayerCount(1)"
+                @click="confirmChangePlayerCount(1)"
                 title="增加玩家"
                 style="width: auto"
               >
@@ -154,7 +154,7 @@
               </button>
               <button
                 class="btn btn-red"
-                @click="changePlayerCount(-1)"
+                @click="confirmChangePlayerCount(-1)"
                 title="减少玩家"
                 style="width: auto"
               >
@@ -1446,10 +1446,10 @@ const {
   currentGroupId,
   currentGroup,
 
-  resetGame,
+  confirmReset,
   undo,
   canUndo,
-  changePlayerCount,
+  confirmChangePlayerCount,
   rollDice,
   getPlayerIcon,
 

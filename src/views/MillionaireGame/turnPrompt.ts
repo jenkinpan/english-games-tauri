@@ -165,7 +165,8 @@ export function buildTurnFlowPrompt(input: TurnPromptInput): TurnFlowPrompt {
     icon: 'fas fa-dice-d20',
     title: `玩家 ${input.currentPlayer} 的回合`,
     action: '点击骰子开始行动',
-    detail: '掷骰后先移动，再答题；答对才会触发格子事件。',
+    detail:
+      '掷骰后先移动，再答题；答对才会触发格子事件，位移奖励不重复触发落点事件。',
     tone: 'ready',
     stepIndex: 0,
   }

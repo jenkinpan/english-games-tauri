@@ -8,6 +8,9 @@ export function computeWarpTarget(
   endIdx: number,
 ): number {
   const lastSafe = endIdx - 1
+
+  if (position >= lastSafe) return endIdx
+
   const leader =
     othersPositions.length > 0 ? Math.max(...othersPositions) : position
 

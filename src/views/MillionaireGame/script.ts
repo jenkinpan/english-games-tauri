@@ -12,6 +12,7 @@ import { useAudio } from '@/composables/useAudio'
 import { buildTurnFlowPrompt, TURN_FLOW_STEPS } from './turnPrompt'
 import { coinsForAnswer, computeWarpTarget } from './balance'
 import { escapeHtml, sanitizeImportError } from './escape'
+import { getFreezeTargets, chooseShieldCandidate } from './rules'
 
 // --- Types ---
 export interface PathCell {
@@ -164,7 +165,7 @@ export function useGameLogic() {
       type: 'again',
       icon: '⚡',
       name: '魔力充盈',
-      desc: '魔力涌动！获得额外行动机会。',
+      desc: '魔力涌动！获得额外行动机会；若本回合已有额外回合则改为前进 2 格。',
       effectVal: '+1',
       effectUnit: '回合',
       color: 'var(--ctp-yellow)',
@@ -672,6 +673,24 @@ export function useGameLogic() {
     createPlayers()
   }
 
+  function confirmReset(): void {
+    showModal(
+      '<i class="fas fa-rotate-left"></i> 重新开始',
+      '确定要重置本局吗？当前进度将丢失。',
+      [
+        {
+          text: '确认重置',
+          class: 'btn-red',
+          action: () => {
+            closeModal()
+            resetGame()
+          },
+        },
+        { text: '取消', class: 'btn-gray', action: closeModal },
+      ],
+    )
+  }
+
   function generateBoard(): void {
     const totalCells = PATH_MAP.length
     let consecutiveNegativeCount = 0
@@ -748,10 +767,7 @@ export function useGameLogic() {
     })
 
     while (shieldCount < 2) {
-      const cand = boardCells.value.find(
-        (c) =>
-          c.type === 'normal' && c.status !== 'start' && c.status !== 'end',
-      )
+      const cand = chooseShieldCandidate(boardCells.value)
       if (!cand) break
       cand.type = 'shield'
       shieldCount++
@@ -797,6 +813,26 @@ export function useGameLogic() {
     if (n < 2 || n > 4) return
     playerCount.value = n
     resetGame()
+  }
+
+  function confirmChangePlayerCount(delta: number): void {
+    const n = playerCount.value + delta
+    if (n < 2 || n > 4) return
+    showModal(
+      '<i class="fas fa-users"></i> 调整玩家数量',
+      `确定要把玩家数改为 ${n} 人吗？当前进度将丢失。`,
+      [
+        {
+          text: '确认调整',
+          class: 'btn-red',
+          action: () => {
+            closeModal()
+            changePlayerCount(delta)
+          },
+        },
+        { text: '取消', class: 'btn-gray', action: closeModal },
+      ],
+    )
   }
 
   function captureSnapshot(): void {
@@ -1296,7 +1332,7 @@ export function useGameLogic() {
 
   // Freeze spell — keep modal only for target selection and shield decision
   function handleFreezeSpellProcess() {
-    const targets = players.value.filter((p) => p.id !== currentPlayer.value)
+    const targets = getFreezeTargets(players.value, currentPlayer.value)
 
     if (targets.length === 0) {
       addLog(`❄️ P${currentPlayer.value} 无对手可石化`)
@@ -1321,6 +1357,10 @@ export function useGameLogic() {
   }
 
   function applyFreezeSpell(victim: Player) {
+    if (victim.frozen) {
+      nextPlayer()
+      return
+    }
     if (victim.hasShield) {
       SFX.shield()
       showModal(
@@ -1416,6 +1456,10 @@ export function useGameLogic() {
         }
         p.position = target
         updatePlayerVisuals()
+        if (target === PATH_MAP.length - 1) {
+          handleWin(p.id)
+          return
+        }
         nextPlayer()
         break
       }
@@ -1549,6 +1593,7 @@ export function useGameLogic() {
   function simpleMove(steps: number, endTurn: boolean): void {
     const p = players.value.find((p) => p.id === currentPlayer.value)
     if (!p) return
+    // 位移类奖励只改位置不结算落点事件，避免连锁触发
     let t = p.position + steps
     if (t < 0) t = 0
     if (t >= PATH_MAP.length - 1) t = PATH_MAP.length - 1
@@ -1666,6 +1711,9 @@ export function useGameLogic() {
           t.position = tmp
           updatePlayerVisuals()
           addLog(`🔄 P${p.id} 与 P${t.id} 交换位置`)
+          if (p.position === PATH_MAP.length - 1) {
+            handleWin(p.id)
+          }
         },
       }))
       buttons.push({
@@ -2070,10 +2118,10 @@ export function useGameLogic() {
     questionGroups,
     currentGroupId,
     currentGroup,
-    resetGame,
+    confirmReset,
     undo,
     canUndo,
-    changePlayerCount,
+    confirmChangePlayerCount,
     rollDice,
     getPlayerIcon,
     createGroup,
