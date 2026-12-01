@@ -11,7 +11,7 @@ import { message } from '@tauri-apps/plugin-dialog'
 import { useAudio } from '@/composables/useAudio'
 import { buildTurnFlowPrompt, TURN_FLOW_STEPS } from './turnPrompt'
 import { coinsForAnswer, computeWarpTarget } from './balance'
-import { escapeHtml } from './escape'
+import { escapeHtml, sanitizeImportError } from './escape'
 
 // --- Types ---
 export interface PathCell {
@@ -234,16 +234,6 @@ export function useGameLogic() {
     },
   }
 
-  onMounted(() => {
-    document.body.style.overflow = 'hidden'
-    document.body.style.overscrollBehavior = 'none'
-  })
-
-  onUnmounted(() => {
-    document.body.style.overflow = ''
-    document.body.style.overscrollBehavior = ''
-  })
-
   for (let r = 1; r <= ROWS; r++) {
     if (r % 2 !== 0) {
       for (let c = 1; c <= COLS; c++) {
@@ -302,6 +292,7 @@ export function useGameLogic() {
     body: '',
     buttons: [],
   })
+  const questionModalOpen = ref(false)
 
   // 宝箱选择
   const chestModal = reactive({
@@ -361,6 +352,14 @@ export function useGameLogic() {
     },
   ]
   const showShop = ref(false)
+  const isOverlayOpen = computed(
+    () =>
+      showSettings.value ||
+      showShop.value ||
+      showDeleteGroupConfirm.value ||
+      gameModal.show ||
+      chestModal.show,
+  )
   const canOpenShop = computed(
     () =>
       gameActive.value &&
@@ -372,7 +371,37 @@ export function useGameLogic() {
 
   const timerValue = ref(15000)
   const isTimerActive = ref(false)
-  let timerInterval: any = null
+  let timerInterval: number | null = null
+
+  const pendingTimers = new Set<number>()
+
+  function later(fn: () => void, ms: number): void {
+    const id = window.setTimeout(() => {
+      pendingTimers.delete(id)
+      fn()
+    }, ms)
+    pendingTimers.add(id)
+  }
+
+  function repeat(fn: () => void, ms: number): number {
+    const id = window.setInterval(fn, ms)
+    pendingTimers.add(id)
+    return id
+  }
+
+  function cancelRepeat(id: number): void {
+    window.clearInterval(id)
+    pendingTimers.delete(id)
+  }
+
+  function abortFlows(): void {
+    for (const id of pendingTimers) {
+      window.clearTimeout(id)
+      window.clearInterval(id)
+    }
+    pendingTimers.clear()
+    stopTimer()
+  }
 
   const SOUND_KEY = 'millionaire_sound_enabled'
   const soundEnabled = ref(localStorage.getItem(SOUND_KEY) !== '0')
@@ -411,12 +440,8 @@ export function useGameLogic() {
       questionGroups.value.find((g) => g.id === currentGroupId.value) || null,
   )
 
-  const activeQuestions = computed(() => {
-    if (currentGroup.value && currentGroup.value.questions.length > 0) {
-      return currentGroup.value.questions
-    }
-    return [{ id: 'default', q: '暂无题目，请在设置中添加！', a: '无' }]
-  })
+  const activeQuestions = computed(() => currentGroup.value?.questions ?? [])
+  const hasQuestions = computed(() => activeQuestions.value.length > 0)
 
   const isCurrentPlayerFrozen = computed(() => {
     const p = players.value.find((pl) => pl.id === currentPlayer.value)
@@ -446,6 +471,7 @@ export function useGameLogic() {
 
   // --- Audio ---
   const { playTone: playRawTone, close } = useAudio()
+  let disposed = false
 
   const SFX = {
     playTone: function (
@@ -454,12 +480,16 @@ export function useGameLogic() {
       duration: number,
       volume = 0.2,
     ): void {
-      if (!soundEnabled.value) return
+      if (disposed || !soundEnabled.value) return
       playRawTone(freq, duration, type, { gain: volume })
     },
     roll: () => {
       let count = 0
       const interval = setInterval(() => {
+        if (disposed) {
+          clearInterval(interval)
+          return
+        }
         SFX.playTone(200 + Math.random() * 100, 'square', 0.05)
         count++
         if (count > 8) clearInterval(interval)
@@ -614,6 +644,8 @@ export function useGameLogic() {
   const totalRolls = ref(0)
 
   function resetGame() {
+    abortFlows()
+    questionModalOpen.value = false
     currentPlayer.value = 1
     gameActive.value = true
     isTurnProcessing.value = false
@@ -626,6 +658,7 @@ export function useGameLogic() {
     selectedChest.value = -1
     pendingChestCallback = null
     showSettings.value = false
+    showShop.value = false
     questionUseCount.value.clear()
     lastSnapshot.value = null
     diceMsg.value = '点击开始'
@@ -786,8 +819,10 @@ export function useGameLogic() {
   function undo(): void {
     const snap = lastSnapshot.value
     if (!snap || !gameActive.value) return
+    if (isOverlayOpen.value) return
 
-    stopTimer()
+    abortFlows()
+    questionModalOpen.value = false
     gameModal.show = false
     chestModal.show = false
     chestPhase.value = 'pick'
@@ -814,6 +849,7 @@ export function useGameLogic() {
   function rollDice(): void {
     if (!gameActive.value) return
     if (isTurnProcessing.value) return
+    if (isOverlayOpen.value) return
 
     const p = players.value.find((p) => p.id === currentPlayer.value)
     if (!p) return
@@ -838,7 +874,7 @@ export function useGameLogic() {
     isRolling.value = true
     diceMsg.value = '命运转动中...'
 
-    setTimeout(() => {
+    later(() => {
       isRolling.value = false
       let result = Math.floor(Math.random() * 6) + 1
 
@@ -892,7 +928,7 @@ export function useGameLogic() {
         transform: `translateZ(-50px) rotateX(${rx + 720}deg) rotateY(${ry + 720}deg)`,
       }
       diceMsg.value = `点数：${result}`
-      setTimeout(() => {
+      later(() => {
         if (p.canReroll) {
           showModal(
             '<i class="fas fa-redo"></i> 再投一次',
@@ -935,19 +971,20 @@ export function useGameLogic() {
     if (target >= PATH_MAP.length - 1) target = PATH_MAP.length - 1
 
     let current = p.position
-    const timer = setInterval(() => {
+    const timer = repeat(() => {
       if (current < target) {
         current++
         if (p) p.position = current
         updatePlayerVisuals()
       } else {
-        clearInterval(timer)
+        cancelRepeat(timer)
         handleLand(target, lastPos)
       }
     }, 250)
   }
 
   function handleWin(playerId: number) {
+    abortFlows()
     SFX.win()
     gameActive.value = false
     const p = players.value.find((pl) => pl.id === playerId)
@@ -973,6 +1010,11 @@ export function useGameLogic() {
   function handleLand(posIndex: number, lastPos: number): void {
     if (posIndex === PATH_MAP.length - 1) {
       handleWin(currentPlayer.value)
+      return
+    }
+    if (!hasQuestions.value) {
+      addLog('📭 题库为空，跳过答题')
+      nextPlayer()
       return
     }
     showQuestion(posIndex, lastPos)
@@ -1002,6 +1044,7 @@ export function useGameLogic() {
       gameModal.body = `<div class="modal-q-box">${diffBar}<div class="q-text">${escapeHtml(q.q)}</div><div class="a-text">答案: ${escapeHtml(q.a)}</div></div>`
     }
 
+    questionModalOpen.value = true
     showModal(
       '<i class="fas fa-scroll"></i> 智慧试炼',
       `<div class="modal-q-box">${diffBar}<div class="q-text">${escapeHtml(q.q)}</div></div>`,
@@ -1037,7 +1080,7 @@ export function useGameLogic() {
     startTimer(() => {
       closeModal()
       SFX.wrong()
-      setTimeout(() => {
+      later(() => {
         showModal(
           '<i class="fas fa-hourglass-end"></i> 时间到！',
           '思考时间结束，算作回答错误！',
@@ -1181,11 +1224,11 @@ export function useGameLogic() {
     selectedChest.value = index
     chestThemeIdx.value = index
 
-    setTimeout(() => {
+    later(() => {
       chestPhase.value = 'opening'
       SFX.chestOpen()
     }, 600)
-    setTimeout(() => {
+    later(() => {
       const chosen = chestModal.chests[index]
       chestReward.value =
         CHEST_REWARD_MAP[chosen.gameType] || CHEST_REWARD_MAP.empty
@@ -1537,6 +1580,7 @@ export function useGameLogic() {
   }
 
   function nextPlayer(): void {
+    abortFlows()
     extraTurnThisRound.value = false
     currentPlayer.value++
     if (currentPlayer.value > playerCount.value) currentPlayer.value = 1
@@ -1751,11 +1795,11 @@ export function useGameLogic() {
   }
 
   function startTimer(onTimeout: () => void): void {
-    if (timerInterval) clearInterval(timerInterval)
+    stopTimer()
     const seconds = currentGroup.value?.timerSeconds ?? DEFAULT_TIMER_SECONDS
     timerValue.value = Math.max(1, seconds) * 1000
     isTimerActive.value = true
-    timerInterval = setInterval(() => {
+    timerInterval = repeat(() => {
       timerValue.value -= 100
       if (timerValue.value <= 0) {
         timerValue.value = 0
@@ -1766,14 +1810,15 @@ export function useGameLogic() {
   }
 
   function stopTimer(): void {
-    if (timerInterval) {
-      clearInterval(timerInterval)
+    if (timerInterval !== null) {
+      cancelRepeat(timerInterval)
       timerInterval = null
     }
     isTimerActive.value = false
   }
 
   function closeModal(): void {
+    questionModalOpen.value = false
     gameModal.show = false
     stopTimer()
   }
@@ -1936,7 +1981,10 @@ export function useGameLogic() {
             showImportResult('文件格式不正确', false)
           }
         } catch (err) {
-          showImportResult('解析失败：' + (err as Error).message, false)
+          showImportResult(
+            '解析失败：' + sanitizeImportError((err as Error).message),
+            false,
+          )
         }
       }
       reader.readAsText(file)
@@ -1954,8 +2002,6 @@ export function useGameLogic() {
     ) {
       return
     }
-    if (showSettings.value) return
-
     if (chestModal.show && chestPhase.value === 'pick') {
       if (e.key === '1' || e.key === '2' || e.key === '3') {
         e.preventDefault()
@@ -1965,18 +2011,14 @@ export function useGameLogic() {
     }
 
     if (gameModal.show) {
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && gameModal.buttons.length === 1) {
         e.preventDefault()
-        const btns = gameModal.buttons
-        if (btns.length > 0) {
-          const primary =
-            btns.find((b) => b.class && b.class.includes('btn-green')) ||
-            btns[btns.length - 1]
-          primary.action?.()
-        }
+        gameModal.buttons[0].action?.()
       }
       return
     }
+
+    if (isOverlayOpen.value) return
 
     if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault()
@@ -1988,6 +2030,8 @@ export function useGameLogic() {
   }
 
   onMounted(() => {
+    document.body.style.overflow = 'hidden'
+    document.body.style.overscrollBehavior = 'none'
     loadData()
     resetGame()
     window.addEventListener('resize', updatePlayerVisuals)
@@ -1995,7 +2039,12 @@ export function useGameLogic() {
   })
 
   onUnmounted(() => {
+    disposed = true
+    abortFlows()
+    window.removeEventListener('resize', updatePlayerVisuals)
     window.removeEventListener('keydown', handleKey)
+    document.body.style.overflow = ''
+    document.body.style.overscrollBehavior = ''
     close()
   })
 
