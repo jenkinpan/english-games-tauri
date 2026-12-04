@@ -997,6 +997,14 @@ const {
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
+.millionaire-container .modal-q-box {
+  text-align: center;
+  padding: 20px;
+  background: var(--ctp-surface0);
+  border-radius: 12px;
+  margin: 10px 0;
+}
+
 .millionaire-container .a-text {
   font-size: 4.5rem;
   color: var(--ctp-yellow);

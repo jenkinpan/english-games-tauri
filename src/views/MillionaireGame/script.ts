@@ -88,7 +88,6 @@ export function useGameLogic() {
     body: '',
     buttons: [],
   })
-  const questionModalOpen = ref(false)
 
   // 宝箱选择
   const chestModal = reactive({
@@ -125,6 +124,7 @@ export function useGameLogic() {
   const timerValue = ref(15000)
   const isTimerActive = ref(false)
   let timerInterval: number | null = null
+  let timerDeadline = 0
 
   const pendingTimers = new Set<number>()
 
@@ -312,7 +312,6 @@ export function useGameLogic() {
 
   function resetGame() {
     abortFlows()
-    questionModalOpen.value = false
     currentPlayer.value = 1
     gameActive.value = true
     isTurnProcessing.value = false
@@ -445,7 +444,6 @@ export function useGameLogic() {
     if (isOverlayOpen.value) return
 
     abortFlows()
-    questionModalOpen.value = false
     gameModal.show = false
     chestModal.show = false
     chestPhase.value = 'pick'
@@ -660,7 +658,6 @@ export function useGameLogic() {
       gameModal.body = `<div class="modal-q-box">${diffBar}<div class="q-text">${escapeHtml(q.q)}</div><div class="a-text">答案: ${escapeHtml(q.a)}</div></div>`
     }
 
-    questionModalOpen.value = true
     showModal(
       '<i class="fas fa-scroll"></i> 智慧试炼',
       `<div class="modal-q-box">${diffBar}<div class="q-text">${escapeHtml(q.q)}</div></div>`,
@@ -934,10 +931,6 @@ export function useGameLogic() {
   }
 
   function applyFreezeSpell(victim: Player) {
-    if (victim.frozen) {
-      nextPlayer()
-      return
-    }
     askShield({
       victim,
       title: '<i class="fas fa-shield-alt"></i> 紧急防御',
@@ -1326,12 +1319,12 @@ export function useGameLogic() {
   function startTimer(onTimeout: () => void): void {
     stopTimer()
     const seconds = clampTimerSeconds(currentGroup.value?.timerSeconds)
+    timerDeadline = Date.now() + seconds * 1000
     timerValue.value = seconds * 1000
     isTimerActive.value = true
     timerInterval = repeat(() => {
-      timerValue.value -= 100
+      timerValue.value = Math.max(0, timerDeadline - Date.now())
       if (timerValue.value <= 0) {
-        timerValue.value = 0
         stopTimer()
         onTimeout()
       }
@@ -1347,7 +1340,6 @@ export function useGameLogic() {
   }
 
   function closeModal(): void {
-    questionModalOpen.value = false
     gameModal.show = false
     stopTimer()
   }
@@ -1401,10 +1393,16 @@ export function useGameLogic() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(questionGroups.value))
   }
 
+  let saveTimer: number | null = null
+
   watch(
     questionGroups,
     () => {
-      saveData()
+      if (saveTimer !== null) window.clearTimeout(saveTimer)
+      saveTimer = window.setTimeout(() => {
+        saveTimer = null
+        saveData()
+      }, 300)
     },
     { deep: true },
   )
@@ -1562,6 +1560,11 @@ export function useGameLogic() {
   onUnmounted(() => {
     disposed = true
     abortFlows()
+    if (saveTimer !== null) {
+      window.clearTimeout(saveTimer)
+      saveTimer = null
+      saveData()
+    }
     window.removeEventListener('resize', updatePlayerVisuals)
     window.removeEventListener('keydown', handleKey)
     document.body.style.overflow = ''

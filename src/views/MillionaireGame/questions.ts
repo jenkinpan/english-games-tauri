@@ -40,7 +40,8 @@ export function pickQuestion(
 
   next.set(question.id, (next.get(question.id) ?? 0) + 1)
 
-  return { question, useCount: next }}
+  return { question, useCount: next }
+}
 
 export function normalizeImportedGroups(
   parsed: unknown,
