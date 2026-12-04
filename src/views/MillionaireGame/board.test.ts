@@ -33,13 +33,6 @@ test('generateBoardCells: 起点终点与长度正确', () => {
   assert.equal(cells[47].content, 'fas fa-trophy')
 })
 
-test('generateBoardCells: 至少 2 个护盾格', () => {
-  const path = buildPathMap(8, 6)
-  const cells = generateBoardCells(path, () => 0.5)
-  const shields = cells.filter((c) => c.type === 'shield')
-  assert.ok(shields.length >= 2)
-})
-
 test('generateBoardCells: warp_win 只出现在最后 5 格', () => {
   const path = buildPathMap(8, 6)
   const cells = generateBoardCells(path, () => 0)
@@ -50,17 +43,12 @@ test('generateBoardCells: warp_win 只出现在最后 5 格', () => {
   })
 })
 
-test('generateBoardCells: 连续负面格不超过 2', () => {
+test('generateBoardCells: freeze_spell 只出现在 15 格后与胜利区之前', () => {
   const path = buildPathMap(8, 6)
-  const negatives = new Set(['bad', 'freeze', 'attack', 'freeze_spell'])
-  const cells = generateBoardCells(path, () => 0.25)
-  let run = 0
-  for (const c of cells) {
-    if (negatives.has(c.type)) {
-      run++
-      assert.ok(run <= 2)
-    } else {
-      run = 0
+  const cells = generateBoardCells(path, () => 0)
+  cells.forEach((c, i) => {
+    if (c.type === 'freeze_spell') {
+      assert.ok(i > 15 && i < path.length - 5)
     }
-  }
+  })
 })

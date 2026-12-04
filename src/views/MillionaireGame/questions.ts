@@ -2,6 +2,11 @@ import type { Question, QuestionGroup } from './types'
 
 export const DEFAULT_TIMER_SECONDS = 15
 
+export function clampTimerSeconds(value: unknown): number {
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 5 ? Math.min(120, n) : DEFAULT_TIMER_SECONDS
+}
+
 export const DEFAULT_QUESTIONS: Question[] = [
   { id: 'd1', q: 'apple', a: '苹果', difficulty: 1 },
   { id: 'd2', q: 'banana', a: '香蕉', difficulty: 1 },
@@ -33,12 +38,9 @@ export function pickQuestion(
       Math.min(available.length - 1, Math.floor(rng() * available.length))
     ]
 
-  if (question.id !== 'default') {
-    next.set(question.id, (next.get(question.id) ?? 0) + 1)
-  }
+  next.set(question.id, (next.get(question.id) ?? 0) + 1)
 
-  return { question, useCount: next }
-}
+  return { question, useCount: next }}
 
 export function normalizeImportedGroups(
   parsed: unknown,
@@ -54,7 +56,7 @@ export function normalizeImportedGroups(
     groups.push({
       id: now.toString() + '_' + idx,
       name: (g.name || '导入分组') + ' (导入)',
-      timerSeconds: g.timerSeconds ?? DEFAULT_TIMER_SECONDS,
+      timerSeconds: clampTimerSeconds(g.timerSeconds),
       questions: g.questions
         .filter((q: any) => q && typeof q.q === 'string')
         .map((q: any, i: number) => ({

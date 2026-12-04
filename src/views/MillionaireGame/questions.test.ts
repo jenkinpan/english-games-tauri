@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   DEFAULT_QUESTIONS,
+  clampTimerSeconds,
   normalizeImportedGroups,
   pickQuestion,
 } from './questions.ts'
@@ -23,11 +24,14 @@ test('pickQuestion: 空题库返回 null', () => {
   assert.equal(r.question, null)
 })
 
-test('pickQuestion: id 为 default 的题不计数', () => {
-  const q = { id: 'default', q: 'x', a: 'y' }
-  const r = pickQuestion([q], new Map(), () => 0)
-  assert.equal(r.question!.id, 'default')
-  assert.equal(r.useCount.has('default'), false)
+test('clampTimerSeconds: 钳制到 5-120，非法值回退默认', () => {
+  assert.equal(clampTimerSeconds(5), 5)
+  assert.equal(clampTimerSeconds(60), 60)
+  assert.equal(clampTimerSeconds(200), 120)
+  assert.equal(clampTimerSeconds(0), 15)
+  assert.equal(clampTimerSeconds(''), 15)
+  assert.equal(clampTimerSeconds('abc'), 15)
+  assert.equal(clampTimerSeconds(undefined), 15)
 })
 
 test('normalizeImportedGroups: 数组与单对象输入', () => {

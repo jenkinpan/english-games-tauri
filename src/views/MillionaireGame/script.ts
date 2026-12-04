@@ -17,6 +17,7 @@ import { buildPathMap, generateBoardCells } from './board'
 import {
   DEFAULT_QUESTIONS,
   DEFAULT_TIMER_SECONDS,
+  clampTimerSeconds,
   normalizeImportedGroups,
   pickQuestion,
 } from './questions'
@@ -30,6 +31,7 @@ import type {
   ModalButton,
   PathCell,
   Player,
+  Question,
   QuestionGroup,
   ShopItem,
 } from './types'
@@ -1323,8 +1325,8 @@ export function useGameLogic() {
 
   function startTimer(onTimeout: () => void): void {
     stopTimer()
-    const seconds = currentGroup.value?.timerSeconds ?? DEFAULT_TIMER_SECONDS
-    timerValue.value = Math.max(1, seconds) * 1000
+    const seconds = clampTimerSeconds(currentGroup.value?.timerSeconds)
+    timerValue.value = seconds * 1000
     isTimerActive.value = true
     timerInterval = repeat(() => {
       timerValue.value -= 100
@@ -1352,29 +1354,44 @@ export function useGameLogic() {
 
   // --- Group & Question Management ---
   function loadData(): void {
+    const makeDefault = (questions: Question[]): QuestionGroup => ({
+      id: Date.now().toString(),
+      name: '默认题库',
+      questions,
+      timerSeconds: DEFAULT_TIMER_SECONDS,
+    })
+
     const saved = localStorage.getItem(STORAGE_KEY)
+    let groups: QuestionGroup[] = []
+
     if (saved) {
       try {
         const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed)) questionGroups.value = parsed
+        if (Array.isArray(parsed)) groups = parsed
       } catch (e) {
         console.error(e)
       }
     } else {
+      let legacy: Question[] = DEFAULT_QUESTIONS
       const oldData = localStorage.getItem('magicQuestions_v4')
-      const defaultQuestions = oldData ? JSON.parse(oldData) : DEFAULT_QUESTIONS
-      const defaultGroup: QuestionGroup = {
-        id: Date.now().toString(),
-        name: '默认题库',
-        questions: defaultQuestions,
-        timerSeconds: DEFAULT_TIMER_SECONDS,
+      if (oldData) {
+        try {
+          const parsedLegacy = JSON.parse(oldData)
+          if (Array.isArray(parsedLegacy)) legacy = parsedLegacy
+        } catch (e) {
+          console.error(e)
+        }
       }
-      questionGroups.value = [defaultGroup]
-      saveData()
+      groups = [makeDefault(legacy)]
     }
+
+    const valid = groups.filter((g) => g && Array.isArray(g.questions))
+    if (valid.length === 0) valid.push(makeDefault(DEFAULT_QUESTIONS))
+    questionGroups.value = valid
+    saveData()
+
     questionGroups.value.forEach((g) => {
-      if (typeof g.timerSeconds !== 'number')
-        g.timerSeconds = DEFAULT_TIMER_SECONDS
+      g.timerSeconds = clampTimerSeconds(g.timerSeconds)
     })
     if (questionGroups.value.length > 0)
       currentGroupId.value = questionGroups.value[0].id
