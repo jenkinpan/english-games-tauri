@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { escapeHtml, sanitizeImportError } from './escape.ts'
+import { escapeHtml, sanitizeError } from './escape.ts'
 
 test('escapeHtml: 转义五类 HTML 特殊字符', () => {
   assert.equal(
@@ -22,17 +22,17 @@ test('escapeHtml: 空字符串原样返回', () => {
   assert.equal(escapeHtml(''), '')
 })
 
-test('sanitizeImportError: 转义 HTML 特殊字符', () => {
+test('sanitizeError: 转义 HTML 特殊字符', () => {
   assert.equal(
-    sanitizeImportError('<img src=x onerror=alert(1)>'),
+    sanitizeError('<img src=x onerror=alert(1)>'),
     '&lt;img src=x onerror=alert(1)&gt;',
   )
 })
 
-test('sanitizeImportError: 超长信息截断并加省略号', () => {
-  assert.equal(sanitizeImportError('a'.repeat(250), 200), 'a'.repeat(200) + '…')
+test('sanitizeError: 超长信息截断并加省略号', () => {
+  assert.equal(sanitizeError('a'.repeat(250), 200), 'a'.repeat(200) + '…')
 })
 
-test('sanitizeImportError: 短信息原样返回', () => {
-  assert.equal(sanitizeImportError('解析失败', 200), '解析失败')
+test('sanitizeError: 短信息原样返回', () => {
+  assert.equal(sanitizeError('解析失败', 200), '解析失败')
 })

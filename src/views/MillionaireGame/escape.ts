@@ -7,7 +7,7 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
-export function sanitizeImportError(raw: string, maxLen = 200): string {
+export function sanitizeError(raw: string, maxLen = 200): string {
   const truncated = raw.length > maxLen ? raw.slice(0, maxLen) + '…' : raw
   return escapeHtml(truncated)
 }

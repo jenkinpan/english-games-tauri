@@ -7,11 +7,12 @@ import {
   computed,
   watch,
 } from 'vue'
-import { message } from '@tauri-apps/plugin-dialog'
+import { message, save } from '@tauri-apps/plugin-dialog'
+import { writeTextFile } from '@tauri-apps/plugin-fs'
 import { useAudio } from '@/composables/useAudio'
 import { buildTurnFlowPrompt, TURN_FLOW_STEPS } from './turnPrompt'
 import { coinsForAnswer, computeWarpTarget } from './balance'
-import { escapeHtml, sanitizeImportError } from './escape'
+import { escapeHtml, sanitizeError } from './escape'
 import { getFreezeTargets } from './rules'
 import { buildPathMap, generateBoardCells } from './board'
 import {
@@ -1417,28 +1418,28 @@ export function useGameLogic() {
     currentGroup.value.questions.splice(index, 1)
   }
 
-  function showImportResult(msg: string, ok: boolean): void {
-    showModal(
-      ok
-        ? '<i class="fas fa-check-circle"></i> 导入成功'
-        : '<i class="fas fa-exclamation-circle"></i> 导入失败',
-      msg,
-      [{ text: '确定', class: 'btn-blue', action: closeModal }],
-    )
+  function showFileResult(
+    action: '导入' | '导出',
+    msg: string,
+    ok: boolean,
+  ): void {
+    const icon = ok ? 'fas fa-check-circle' : 'fas fa-exclamation-circle'
+    showModal(`<i class="${icon}"></i> ${action}${ok ? '成功' : '失败'}`, msg, [
+      { text: '确定', class: 'btn-blue', action: closeModal },
+    ])
   }
 
-  function exportGroups(): void {
-    const data = JSON.stringify(questionGroups.value, null, 2)
-    const blob = new Blob([data], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
+  async function exportGroups(): Promise<void> {
     const ts = new Date().toISOString().slice(0, 10)
-    a.download = `millionaire-questions-${ts}.json`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    const data = JSON.stringify(questionGroups.value, null, 2)
+    try {
+      const path = await save({
+        defaultPath: `millionaire-questions-${ts}.json`,
+      })
+      if (path) await writeTextFile(path, data)
+    } catch (err) {
+      showFileResult('导出', sanitizeError(String(err)), false)
+    }
   }
 
   function importGroups(): void {
@@ -1457,13 +1458,14 @@ export function useGameLogic() {
           if (added > 0) {
             currentGroupId.value =
               questionGroups.value[questionGroups.value.length - 1].id
-            showImportResult(`成功导入 ${added} 个分组`, true)
+            showFileResult('导入', `成功导入 ${added} 个分组`, true)
           } else {
-            showImportResult('文件格式不正确', false)
+            showFileResult('导入', '文件格式不正确', false)
           }
         } catch (err) {
-          showImportResult(
-            '解析失败：' + sanitizeImportError((err as Error).message),
+          showFileResult(
+            '导入',
+            '解析失败：' + sanitizeError((err as Error).message),
             false,
           )
         }

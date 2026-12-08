@@ -162,7 +162,7 @@ The Rust layer is intentionally minimal — **no custom Tauri commands**. It reg
 
 Plugins registered (in `Cargo.toml` + `.init()`): `shell`, `dialog`, `fs`, `os`, `log` (log is debug-only).
 
-Capabilities (`src-tauri/capabilities/default.json`): `core:default`, `core:window:allow-start-dragging`, `fs:default`, `dialog:default`, `shell:allow-open`, `os:default`.
+Capabilities (`src-tauri/capabilities/default.json`): `core:default`, `core:window:allow-start-dragging`, `fs:default`, `fs:allow-write-text-file` (导出题库写文件，路径限于保存对话框所选), `dialog:default`, `shell:allow-open`, `os:default`.
 
 Minimum Rust version: **1.77.2**. Crate type: `staticlib + cdylib + rlib` (supports mobile targets).
 
