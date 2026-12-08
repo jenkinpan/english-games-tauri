@@ -1,6 +1,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { useAudio } from '@/composables/useAudio'
+import { useWordGroups } from '@/composables/useWordGroups'
 import { checkWin } from './winLogic'
 
 // --- Types ---
@@ -57,13 +58,17 @@ export function useGameLogic() {
 
   // --- 词库管理状态 ---
   const showLibraryModal = ref(false)
-  const groups = ref<WordGroup[]>([])
-  const currentGroupId = ref<string>('')
-  const editingGroupId = ref<string>('')
+  const editingGroupId = ref<string | null>(null)
 
-  // 删除确认弹窗状态
-  const showDeleteConfirm = ref(false)
-  const groupToDeleteId = ref<string | null>(null)
+  const {
+    groups,
+    currentGroupId,
+    showDeleteConfirmModal: showDeleteConfirm,
+    addGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup: applyDeleteGroup,
+    cancelDeleteGroup,
+  } = useWordGroups<WordItem>()
 
   const STORAGE_KEY = 'wordGridGame_v3' // 升级 Key
 
@@ -242,48 +247,24 @@ export function useGameLogic() {
 
   // --- Group Management Logic ---
   function createGroup() {
-    const newGroup: WordGroup = {
-      id: Date.now().toString(),
-      name: `新分组 ${groups.value.length + 1}`,
-      words: [],
-    }
-    groups.value.push(newGroup)
-    editingGroupId.value = newGroup.id
-    if (!currentGroupId.value) currentGroupId.value = newGroup.id
+    const group = addGroup(`新分组 ${groups.value.length + 1}`)
+    editingGroupId.value = group.id
+    if (!currentGroupId.value) currentGroupId.value = group.id
   }
 
-  // ★ 修改：deleteGroup 不再直接删除，而是打开弹窗
   function deleteGroup(id: string) {
     if (groups.value.length <= 1) {
       message('至少保留一个分组！', { title: '单词井字棋' })
       return
     }
-    // 移除原生 confirm，改为设置状态
-    groupToDeleteId.value = id
-    showDeleteConfirm.value = true
+    requestDeleteGroup(id)
   }
 
-  // ★ 新增：确认删除逻辑
   function confirmDeleteGroup() {
-    if (!groupToDeleteId.value) return
-
-    const id = groupToDeleteId.value
-    const idx = groups.value.findIndex((g) => g.id === id)
-    if (idx !== -1) groups.value.splice(idx, 1)
-
-    // 重置选中状态
-    if (currentGroupId.value === id) currentGroupId.value = groups.value[0].id
-    if (editingGroupId.value === id) editingGroupId.value = groups.value[0].id
-
-    // 关闭弹窗
-    showDeleteConfirm.value = false
-    groupToDeleteId.value = null
-  }
-
-  // ★ 新增：取消删除
-  function cancelDeleteGroup() {
-    showDeleteConfirm.value = false
-    groupToDeleteId.value = null
+    applyDeleteGroup()
+    if (!groups.value.some((g) => g.id === editingGroupId.value)) {
+      editingGroupId.value = groups.value[0]?.id ?? ''
+    }
   }
 
   function addWord() {

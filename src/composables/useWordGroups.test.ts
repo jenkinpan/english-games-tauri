@@ -55,6 +55,26 @@ test('saveGroup_renames_group', () => {
   assert.equal(calls.changed, 1)
 })
 
+test('addGroup_pushes_without_selecting', () => {
+  const { handle, calls } = makeHandle()
+  const created = handle.addGroup('新组')
+  assert.equal(handle.groups.value.length, 1)
+  assert.equal(created.id, handle.groups.value[0].id)
+  assert.equal(created.name, '新组')
+  assert.deepEqual(created.words, Array(9).fill(''))
+  assert.equal(handle.currentGroupId.value, null)
+  assert.equal(calls.selected.length, 0)
+  assert.equal(calls.changed, 1)
+})
+
+test('addGroup_supports_custom_word_type', () => {
+  const handle = useWordGroups<{ text: string }>({
+    createGroupWords: () => [{ text: '' }],
+  })
+  const created = handle.addGroup('新组')
+  assert.deepEqual(created.words, [{ text: '' }])
+})
+
 test('selectGroup_syncs_and_notifies', () => {
   const { handle, calls } = makeHandle()
   handle.groups.value = [group('1'), group('2')]

@@ -1,6 +1,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { useAudio } from '@/composables/useAudio'
+import { useWordGroups } from '@/composables/useWordGroups'
 
 // --- 类型定义 ---
 export interface WordItem {
@@ -18,14 +19,18 @@ export function useWitchGame() {
   const STORAGE_KEY = 'witch_poison_groups_v2'
 
   // --- 词库管理状态 ---
-  const groups = ref<WordGroup[]>([])
-  const currentGroupId = ref<string>('')
   const showLibraryModal = ref(false)
   const editingGroupId = ref<string>('')
 
-  // 删除确认弹窗
-  const showDeleteConfirm = ref(false)
-  const groupToDeleteId = ref<string | null>(null)
+  const {
+    groups,
+    currentGroupId,
+    showDeleteConfirmModal: showDeleteConfirm,
+    addGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup: applyDeleteGroup,
+    cancelDeleteGroup,
+  } = useWordGroups<WordItem>()
 
   // --- 游戏核心状态 ---
   const gameState = ref('setup') // setup, team1Poison, team2Poison, playing, gameOver
@@ -189,14 +194,9 @@ export function useWitchGame() {
 
   // --- 词库操作逻辑 ---
   function createGroup() {
-    const newGroup: WordGroup = {
-      id: Date.now().toString(),
-      name: `新分组 ${groups.value.length + 1}`,
-      words: [],
-    }
-    groups.value.push(newGroup)
-    editingGroupId.value = newGroup.id
-    if (!currentGroupId.value) currentGroupId.value = newGroup.id
+    const group = addGroup(`新分组 ${groups.value.length + 1}`)
+    editingGroupId.value = group.id
+    if (!currentGroupId.value) currentGroupId.value = group.id
   }
 
   function deleteGroup(id: string) {
@@ -204,27 +204,14 @@ export function useWitchGame() {
       message('至少保留一个分组！', { title: '女巫的毒药' })
       return
     }
-    groupToDeleteId.value = id
-    showDeleteConfirm.value = true
+    requestDeleteGroup(id)
   }
 
   function confirmDeleteGroup() {
-    if (!groupToDeleteId.value) return
-    const idx = groups.value.findIndex((g) => g.id === groupToDeleteId.value)
-    if (idx !== -1) groups.value.splice(idx, 1)
-
-    if (currentGroupId.value === groupToDeleteId.value)
-      currentGroupId.value = groups.value[0].id
-    if (editingGroupId.value === groupToDeleteId.value)
-      editingGroupId.value = groups.value[0].id
-
-    showDeleteConfirm.value = false
-    groupToDeleteId.value = null
-  }
-
-  function cancelDeleteGroup() {
-    showDeleteConfirm.value = false
-    groupToDeleteId.value = null
+    applyDeleteGroup()
+    if (!groups.value.some((g) => g.id === editingGroupId.value)) {
+      editingGroupId.value = groups.value[0]?.id ?? ''
+    }
   }
 
   function addWord() {

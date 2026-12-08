@@ -1,5 +1,6 @@
 import { reactive, ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useWordGroups } from '@/composables/useWordGroups'
 
 // --- 类型定义 ---
 export interface WordPair {
@@ -52,16 +53,22 @@ export const useGameLogic = () => {
   const isRunning = ref(false)
   const hasStarted = ref(false) // 跟踪游戏是否已经开始过
   const showResult = ref(false)
-  const showDeleteConfirm = ref(false)
-  const groupToDelete = ref<string | null>(null)
   const timeLimit = ref(60)
   let timerInterval: any = null
 
   // --- 单词库管理状态 ---
   const showLibraryModal = ref(false)
-  const groups = ref<WordGroup[]>([])
-  const currentGroupId = ref<string>('')
   const editingGroupId = ref<string>('')
+
+  const {
+    groups,
+    currentGroupId,
+    showDeleteConfirmModal: showDeleteConfirm,
+    addGroup,
+    requestDeleteGroup,
+    confirmDeleteGroup: applyDeleteGroup,
+    cancelDeleteGroup,
+  } = useWordGroups<WordPair>()
 
   const STORAGE_KEY = 'word_pk_groups_v1'
 
@@ -115,13 +122,8 @@ export const useGameLogic = () => {
 
   // --- 分组 CRUD ---
   const createGroup = () => {
-    const newGroup: WordGroup = {
-      id: Date.now().toString(),
-      name: `新分组 ${groups.value.length + 1}`,
-      words: [],
-    }
-    groups.value.push(newGroup)
-    editingGroupId.value = newGroup.id
+    const group = addGroup(`新分组 ${groups.value.length + 1}`)
+    editingGroupId.value = group.id
   }
 
   const deleteGroup = (id: string) => {
@@ -131,34 +133,14 @@ export const useGameLogic = () => {
     }
 
     // 显示自定义确认对话框
-    groupToDelete.value = id
-    showDeleteConfirm.value = true
+    requestDeleteGroup(id)
   }
 
   const confirmDeleteGroup = () => {
-    const id = groupToDelete.value
-    if (!id) return
-
-    const index = groups.value.findIndex((g) => g.id === id)
-    if (index === -1) return
-
-    groups.value.splice(index, 1)
-
-    if (editingGroupId.value === id) {
-      editingGroupId.value = groups.value[0].id
+    applyDeleteGroup()
+    if (!groups.value.some((g) => g.id === editingGroupId.value)) {
+      editingGroupId.value = groups.value[0]?.id ?? ''
     }
-    if (currentGroupId.value === id) {
-      currentGroupId.value = groups.value[0].id
-    }
-
-    // 关闭对话框
-    showDeleteConfirm.value = false
-    groupToDelete.value = null
-  }
-
-  const cancelDeleteGroup = () => {
-    showDeleteConfirm.value = false
-    groupToDelete.value = null
   }
 
   const currentEditingGroup = computed(() =>
@@ -397,7 +379,6 @@ export const useGameLogic = () => {
     hasStarted,
     showResult,
     showDeleteConfirm,
-    groupToDelete,
     timeLimit,
     players,
     winnerText,

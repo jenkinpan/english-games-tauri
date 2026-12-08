@@ -2,6 +2,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import type { Ref, ComputedRef } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { useSpeech } from '@/composables/useSpeech'
+import { useWordGroups } from '@/composables/useWordGroups'
 
 export interface WordPair {
   id: string
@@ -94,11 +95,18 @@ export interface ListenPickState {
 export function useListenPickGame(): ListenPickState {
   const { isSupported, isSpeaking, speak, cancel } = useSpeech()
 
-  const groups = ref<WordGroup[]>([])
-  const currentGroupId = ref<string | null>(null)
   const editingGroupId = ref<string | null>(null)
   const showLibrary = ref(false)
-  const showDeleteConfirm = ref(false)
+
+  const {
+    groups,
+    currentGroupId,
+    showDeleteConfirmModal: showDeleteConfirm,
+    addGroup,
+    requestDeleteGroup: openDeleteConfirm,
+    confirmDeleteGroup: applyDeleteGroup,
+    cancelDeleteGroup,
+  } = useWordGroups<WordPair>()
 
   const isPlaying = ref(false)
   const isPaused = ref(false)
@@ -314,12 +322,7 @@ export function useListenPickGame(): ListenPickState {
   }
 
   function createGroup() {
-    const group: WordGroup = {
-      id: Date.now().toString(),
-      name: `新词库 ${groups.value.length + 1}`,
-      words: [],
-    }
-    groups.value.push(group)
+    const group = addGroup(`新词库 ${groups.value.length + 1}`)
     editingGroupId.value = group.id
     currentGroupId.value = group.id
   }
@@ -329,21 +332,12 @@ export function useListenPickGame(): ListenPickState {
       message('至少保留一个词库。', { title: TITLE })
       return
     }
-    showDeleteConfirm.value = true
+    if (editingGroupId.value) openDeleteConfirm(editingGroupId.value)
   }
 
   function confirmDeleteGroup() {
-    const id = editingGroupId.value
-    const index = groups.value.findIndex((g) => g.id === id)
-    if (index !== -1) groups.value.splice(index, 1)
-    const fallback = groups.value[0]?.id ?? null
-    editingGroupId.value = fallback
-    if (currentGroupId.value === id) currentGroupId.value = fallback
-    showDeleteConfirm.value = false
-  }
-
-  function cancelDeleteGroup() {
-    showDeleteConfirm.value = false
+    applyDeleteGroup()
+    editingGroupId.value = groups.value[0]?.id ?? null
   }
 
   function addWord() {

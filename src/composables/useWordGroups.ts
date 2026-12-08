@@ -1,23 +1,23 @@
 import { ref } from 'vue'
 import type { Ref } from 'vue'
 
-export interface WordGroup {
+export interface WordGroup<T = string> {
   id: string
   name: string
-  words: string[]
+  words: T[]
 }
 
-export interface UseWordGroupsOptions {
+export interface UseWordGroupsOptions<T = string> {
   defaultGroupName?: string
-  createGroupWords?: () => string[]
-  createDefaultWords?: () => string[]
-  onSelectGroup?: (group: WordGroup | null) => void
+  createGroupWords?: () => T[]
+  createDefaultWords?: () => T[]
+  onSelectGroup?: (group: WordGroup<T> | null) => void
   onChange?: () => void
   onNameRequired?: () => void
 }
 
-export interface WordGroupsHandle {
-  groups: Ref<WordGroup[]>
+export interface WordGroupsHandle<T = string> {
+  groups: Ref<WordGroup<T>[]>
   currentGroupId: Ref<string | null>
   showGroupModal: Ref<boolean>
   groupNameInput: Ref<string>
@@ -28,16 +28,17 @@ export interface WordGroupsHandle {
   closeGroupModal: () => void
   saveGroup: () => void
   selectGroup: (id: string) => void
-  updateCurrentGroup: (words: string[]) => void
+  updateCurrentGroup: (words: T[]) => void
+  addGroup: (name: string) => WordGroup<T>
   requestDeleteGroup: (id: string) => void
   confirmDeleteGroup: () => void
   cancelDeleteGroup: () => void
-  ensureDefaultGroup: () => WordGroup | null
+  ensureDefaultGroup: () => WordGroup<T> | null
 }
 
-export function useWordGroups(
-  options: UseWordGroupsOptions = {},
-): WordGroupsHandle {
+export function useWordGroups<T = string>(
+  options: UseWordGroupsOptions<T> = {},
+): WordGroupsHandle<T> {
   const {
     defaultGroupName = '默认分组',
     createGroupWords = () => [],
@@ -47,7 +48,7 @@ export function useWordGroups(
     onNameRequired,
   } = options
 
-  const groups = ref<WordGroup[]>([])
+  const groups = ref<WordGroup<T>[]>([]) as Ref<WordGroup<T>[]>
   const currentGroupId = ref<string | null>(null)
   const showGroupModal = ref(false)
   const groupNameInput = ref('')
@@ -56,8 +57,16 @@ export function useWordGroups(
   const renamingGroupId = ref<string | null>(null)
   const groupToDeleteId = ref<string | null>(null)
 
-  function createGroup(name: string, words: string[]): WordGroup {
+  function createGroup(name: string, words: T[]): WordGroup<T> {
     return { id: Date.now().toString(), name, words }
+  }
+
+  // 自动命名、即时建组的游戏用这个：不弹窗、不选中
+  function addGroup(name: string): WordGroup<T> {
+    const group = createGroup(name, createGroupWords())
+    groups.value.push(group)
+    onChange?.()
+    return group
   }
 
   function openSaveGroupModal(renameId: string | null = null): void {
@@ -108,7 +117,7 @@ export function useWordGroups(
     onChange?.()
   }
 
-  function updateCurrentGroup(words: string[]): void {
+  function updateCurrentGroup(words: T[]): void {
     if (!currentGroupId.value) return
     const group = groups.value.find((g) => g.id === currentGroupId.value)
     if (group) {
@@ -147,7 +156,7 @@ export function useWordGroups(
     groupToDeleteId.value = null
   }
 
-  function ensureDefaultGroup(): WordGroup | null {
+  function ensureDefaultGroup(): WordGroup<T> | null {
     if (groups.value.length === 0) {
       const defaultGroup = createGroup(defaultGroupName, createDefaultWords())
       groups.value.push(defaultGroup)
@@ -171,6 +180,7 @@ export function useWordGroups(
     saveGroup,
     selectGroup,
     updateCurrentGroup,
+    addGroup,
     requestDeleteGroup,
     confirmDeleteGroup,
     cancelDeleteGroup,
