@@ -15,9 +15,9 @@ import { escapeHtml, sanitizeImportError } from './escape'
 import { getFreezeTargets } from './rules'
 import { buildPathMap, generateBoardCells } from './board'
 import {
-  DEFAULT_QUESTIONS,
   DEFAULT_TIMER_SECONDS,
   clampTimerSeconds,
+  loadGroups,
   normalizeImportedGroups,
   pickQuestion,
 } from './questions'
@@ -31,7 +31,6 @@ import type {
   ModalButton,
   PathCell,
   Player,
-  Question,
   QuestionGroup,
   ShopItem,
 } from './types'
@@ -92,7 +91,6 @@ export function useGameLogic() {
   // 宝箱选择
   const chestModal = reactive({
     show: false,
-    title: '',
     chests: [] as Chest[],
   })
   const chestPhase = ref<'pick' | 'opening' | 'reward'>('pick')
@@ -762,7 +760,6 @@ export function useGameLogic() {
     chestPhase.value = 'pick'
     chestReward.value = null
     selectedChest.value = -1
-    chestModal.title = '<i class="fas fa-gift"></i> 命运宝箱'
     chestModal.chests = chests
     chestModal.show = true
 
@@ -1346,47 +1343,12 @@ export function useGameLogic() {
 
   // --- Group & Question Management ---
   function loadData(): void {
-    const makeDefault = (questions: Question[]): QuestionGroup => ({
-      id: Date.now().toString(),
-      name: '默认题库',
-      questions,
-      timerSeconds: DEFAULT_TIMER_SECONDS,
-    })
-
-    const saved = localStorage.getItem(STORAGE_KEY)
-    let groups: QuestionGroup[] = []
-
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed)) groups = parsed
-      } catch (e) {
-        console.error(e)
-      }
-    } else {
-      let legacy: Question[] = DEFAULT_QUESTIONS
-      const oldData = localStorage.getItem('magicQuestions_v4')
-      if (oldData) {
-        try {
-          const parsedLegacy = JSON.parse(oldData)
-          if (Array.isArray(parsedLegacy)) legacy = parsedLegacy
-        } catch (e) {
-          console.error(e)
-        }
-      }
-      groups = [makeDefault(legacy)]
-    }
-
-    const valid = groups.filter((g) => g && Array.isArray(g.questions))
-    if (valid.length === 0) valid.push(makeDefault(DEFAULT_QUESTIONS))
-    questionGroups.value = valid
+    questionGroups.value = loadGroups(
+      localStorage.getItem(STORAGE_KEY),
+      localStorage.getItem('magicQuestions_v4'),
+    )
+    currentGroupId.value = questionGroups.value[0].id
     saveData()
-
-    questionGroups.value.forEach((g) => {
-      g.timerSeconds = clampTimerSeconds(g.timerSeconds)
-    })
-    if (questionGroups.value.length > 0)
-      currentGroupId.value = questionGroups.value[0].id
   }
 
   function saveData(): void {
@@ -1521,6 +1483,18 @@ export function useGameLogic() {
     ) {
       return
     }
+    if (e.key === 'Escape') {
+      if (showSettings.value) showSettings.value = false
+      else if (showShop.value) closeShop()
+      else if (showDeleteGroupConfirm.value)
+        showDeleteGroupConfirm.value = false
+      return
+    }
+    if (e.key === 'Tab' && isOverlayOpen.value) {
+      trapFocus(e)
+      return
+    }
+
     if (chestModal.show && chestPhase.value === 'pick') {
       if (e.key === '1' || e.key === '2' || e.key === '3') {
         e.preventDefault()
@@ -1547,6 +1521,34 @@ export function useGameLogic() {
       undo()
     }
   }
+
+  function trapFocus(e: KeyboardEvent): void {
+    const modal = document.querySelector<HTMLElement>(
+      '.millionaire-container .modal.show',
+    )
+    if (!modal) return
+    const focusables = modal.querySelectorAll<HTMLElement>(
+      'button, input, [tabindex]:not([tabindex="-1"])',
+    )
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || active === modal)) {
+      e.preventDefault()
+      last?.focus()
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault()
+      first?.focus()
+    }
+  }
+
+  watch(isOverlayOpen, async (open) => {
+    if (!open) return
+    await nextTick()
+    document
+      .querySelector<HTMLElement>('.millionaire-container .modal.show')
+      ?.focus()
+  })
 
   onMounted(() => {
     document.body.style.overflow = 'hidden'

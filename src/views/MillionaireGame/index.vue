@@ -86,7 +86,7 @@
               :class="[
                 'player-token',
                 'p' + player.id,
-                { frozen: player.frozen },
+                { frozen: player.frozen, current: player.id === currentPlayer },
               ]"
               :style="player.style"
             >
@@ -304,7 +304,7 @@
 
           <div class="panel-box log-panel-box">
             <h2 class="panel-title"><i class="fas fa-scroll"></i> 战报</h2>
-            <div class="event-log">
+            <div class="event-log" role="log" aria-live="polite">
               <div
                 v-if="gameLog.length === 0"
                 style="
@@ -331,7 +331,13 @@
     </div>
 
     <!-- ──────────── 题库管理 ──────────── -->
-    <div class="modal" :class="{ show: showSettings }">
+    <div
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      :class="{ show: showSettings }"
+    >
       <div class="modal-content" style="max-width: 900px; height: 600px">
         <h2 style="color: var(--ctp-mauve); margin-bottom: 20px">
           <i class="fas fa-book-reader"></i> 题库管理系统
@@ -539,7 +545,13 @@
     </div>
 
     <!-- ──────────── 魔法商店 ──────────── -->
-    <div class="modal" :class="{ show: showShop }">
+    <div
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      :class="{ show: showShop }"
+    >
       <div class="modal-content shop-modal">
         <div class="shop-header">
           <h2><i class="fas fa-store"></i> 魔法商店</h2>
@@ -638,7 +650,13 @@
     </div>
 
     <!-- ──────────── 通用事件弹窗 ──────────── -->
-    <div class="modal" :class="{ show: gameModal.show }">
+    <div
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      :class="{ show: gameModal.show }"
+    >
       <div class="modal-content">
         <div class="modal-header-row">
           <h2
@@ -684,7 +702,13 @@
     </div>
 
     <!-- ──────────── 宝箱选择弹窗 - 三屏设计 ──────────── -->
-    <div class="modal chest-scene-modal" :class="{ show: chestModal.show }">
+    <div
+      class="modal chest-scene-modal"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      :class="{ show: chestModal.show }"
+    >
       <div class="chest-scene">
         <!-- star bg -->
         <div class="chest-stars-bg">
@@ -889,7 +913,13 @@
     </div>
 
     <!-- ──────────── 删除确认弹窗 ──────────── -->
-    <div class="modal" :class="{ show: showDeleteGroupConfirm }">
+    <div
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      :class="{ show: showDeleteGroupConfirm }"
+    >
       <div class="modal-content" style="max-width: 400px; text-align: center">
         <h2 style="color: var(--ctp-red)">
           <i class="fas fa-exclamation-triangle"></i> 确认删除?
@@ -989,7 +1019,8 @@ const {
 
 <style>
 .millionaire-container .q-text {
-  font-size: 3rem;
+  font-size: clamp(1.4rem, 5vw, 3rem);
+  overflow-wrap: anywhere;
   color: var(--ctp-text);
   font-weight: bold;
   margin-bottom: 25px;

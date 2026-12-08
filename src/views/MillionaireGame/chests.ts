@@ -102,8 +102,6 @@ export const CHEST_REWARD_MAP: Record<string, ChestRewardDisplay> = {
 export interface ChestPoolItem {
   gameType: string
   icon: string
-  color: string
-  label: string
   reward: ChestRewardDisplay
   weight: number
 }
@@ -139,64 +137,48 @@ export function buildChestPool(
     {
       gameType: 'empty',
       icon: 'fas fa-question',
-      color: 'var(--ctp-overlay1)',
-      label: '空宝箱 (无事发生)',
       reward: CHEST_REWARD_MAP.empty,
       weight: w(8, 15, 18),
     },
     {
       gameType: 'lucky',
       icon: 'fas fa-gem',
-      color: 'var(--ctp-green)',
-      label: '幸运宝石 (前进2格)',
       reward: CHEST_REWARD_MAP.lucky,
       weight: w(35, 25, 10),
     },
     {
       gameType: hasShield ? 'lucky' : 'shield',
       icon: 'fas fa-shield-alt',
-      color: 'var(--ctp-sapphire)',
-      label: hasShield ? '魔法宝石 (前进2格)' : '神圣护盾 (抵挡伤害)',
       reward: hasShield ? CHEST_REWARD_MAP.lucky : CHEST_REWARD_MAP.shield,
       weight: w(20, 15, 8),
     },
     {
       gameType: 'again',
       icon: 'fas fa-bolt',
-      color: 'var(--ctp-yellow)',
-      label: '魔力充盈 (额外回合)',
       reward: CHEST_REWARD_MAP.again,
       weight: w(22, 18, 10),
     },
     {
       gameType: 'bad',
       icon: 'fas fa-bomb',
-      color: 'var(--ctp-red)',
-      label: '魔法陷阱 (后退2格)',
       reward: CHEST_REWARD_MAP.bad,
       weight: w(10, 20, 28),
     },
     {
       gameType: 'freeze',
       icon: 'fas fa-skull',
-      color: 'var(--ctp-blue)',
-      label: '石化诅咒 (暂停一回合)',
       reward: CHEST_REWARD_MAP.freeze,
       weight: w(5, 10, 16),
     },
     {
       gameType: 'attack',
       icon: 'fas fa-meteor',
-      color: 'var(--ctp-mauve)',
-      label: '陨石术 (砸向榜首对手)',
       reward: CHEST_REWARD_MAP.attack,
       weight: w(14, 10, 6),
     },
     {
       gameType: 'freeze_spell',
       icon: 'fas fa-snowflake',
-      color: 'var(--ctp-sky)',
-      label: '寒冰锁链 (石化一名对手)',
       reward: CHEST_REWARD_MAP.freeze_spell,
       weight: w(18, 12, 6),
     },
@@ -225,8 +207,6 @@ export function pickThreeChests(
     chests.push({
       gameType: poolItem.gameType,
       icon: poolItem.icon,
-      color: poolItem.color,
-      label: poolItem.label,
     })
   }
 
@@ -235,8 +215,6 @@ export function pickThreeChests(
     chests[Math.floor(rng() * 3)] = {
       gameType: 'lucky',
       icon: 'fas fa-gem',
-      color: 'var(--ctp-green)',
-      label: '幸运宝石 (前进2格)',
     }
   }
 
@@ -249,8 +227,6 @@ export function pickThreeChests(
         chests[i] = {
           gameType: 'again',
           icon: 'fas fa-bolt',
-          color: 'var(--ctp-yellow)',
-          label: '魔力充盈 (额外回合)',
         }
         break
       }

@@ -250,6 +250,27 @@
   color: var(--ctp-yellow);
 }
 
+.player-token.current .token-body::after {
+  content: '▼';
+  position: absolute;
+  top: -32px;
+  font-size: 1.4rem;
+  line-height: 1;
+  color: var(--ctp-yellow);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+  animation: bobArrow 0.9s ease-in-out infinite;
+}
+
+@keyframes bobArrow {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(5px);
+  }
+}
+
 .player-token.frozen {
   filter: grayscale(1) brightness(1.5);
   opacity: 0.8;
@@ -653,6 +674,7 @@
 
 /* --- 弹窗样式 --- */
 .modal {
+  outline: none;
   position: fixed;
   top: 0;
   left: 0;
@@ -683,14 +705,7 @@
   flex-direction: column;
   height: auto;
   max-height: 90vh;
-}
-
-.modal-q-box {
-  text-align: center;
-  padding: 20px;
-  background: var(--ctp-surface0);
-  border-radius: 12px;
-  margin: 10px 0;
+  overflow-y: auto;
 }
 
 /* --- Settings Modal Layout --- */
@@ -1004,7 +1019,7 @@
 }
 
 .chest-title-main {
-  font-family: 'Cinzel', 'Noto Sans SC', serif;
+  font-family: 'Noto Sans SC', serif;
   font-size: 42px;
   font-weight: 700;
   letter-spacing: 4px;
@@ -1135,7 +1150,7 @@
   );
 }
 .chest-divider span {
-  font-family: 'Cinzel', 'Noto Sans SC', serif;
+  font-family: 'Noto Sans SC', serif;
   font-size: 14px;
   color: var(--ctp-overlay0);
   letter-spacing: 3px;
@@ -1273,7 +1288,7 @@
 }
 
 .chest-open-label {
-  font-family: 'Cinzel', 'Noto Sans SC', serif;
+  font-family: 'Noto Sans SC', serif;
   font-size: 22px;
   letter-spacing: 4px;
   color: var(--ctp-subtext0);
@@ -1386,7 +1401,7 @@
   margin-bottom: 16px;
 }
 .chest-rc-name {
-  font-family: 'Cinzel', 'Noto Sans SC', serif;
+  font-family: 'Noto Sans SC', serif;
   font-size: 30px;
   font-weight: 700;
   color: var(--ctp-text);
@@ -1409,7 +1424,7 @@
   padding: 14px 24px;
 }
 .chest-rc-val {
-  font-family: 'Cinzel', 'Noto Sans SC', serif;
+  font-family: 'Noto Sans SC', serif;
   font-size: 32px;
   font-weight: 700;
 }
@@ -1602,4 +1617,14 @@
   font-size: 0.78rem;
   color: var(--ctp-red);
   font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .millionaire-container *,
+  .millionaire-container *::before,
+  .millionaire-container *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

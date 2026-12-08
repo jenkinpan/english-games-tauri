@@ -57,8 +57,6 @@ export interface ModalButton {
 export interface Chest {
   gameType: string
   icon: string
-  color: string
-  label: string
 }
 
 export interface ChestRewardDisplay {

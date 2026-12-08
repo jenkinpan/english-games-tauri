@@ -43,6 +43,56 @@ export function pickQuestion(
   return { question, useCount: next }
 }
 
+function parseArray(raw: string | null): unknown[] | null {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : null
+  } catch (e) {
+    console.error(e)
+    return null
+  }
+}
+
+function sanitizeQuestions(list: unknown[], idPrefix: string): Question[] {
+  return list
+    .filter((q: any) => q && typeof q.q === 'string')
+    .map((q: any, i: number) => ({
+      id: typeof q.id === 'string' ? q.id : idPrefix + i,
+      q: String(q.q),
+      a: String(q.a ?? ''),
+      difficulty: Math.max(1, Math.min(3, Number(q.difficulty) || 1)),
+    }))
+}
+
+export function loadGroups(
+  saved: string | null,
+  legacy: string | null,
+  now: number = Date.now(),
+): QuestionGroup[] {
+  const groups: QuestionGroup[] = (parseArray(saved) ?? [])
+    .filter((g: any) => g && Array.isArray(g.questions))
+    .map((g: any, idx: number) => ({
+      id: typeof g.id === 'string' ? g.id : `${now}_${idx}`,
+      name: typeof g.name === 'string' ? g.name : '未命名分组',
+      timerSeconds: clampTimerSeconds(g.timerSeconds),
+      questions: sanitizeQuestions(g.questions, `${now}_${idx}_`),
+    }))
+  if (groups.length > 0) return groups
+
+  return [
+    {
+      id: now.toString(),
+      name: '默认题库',
+      timerSeconds: DEFAULT_TIMER_SECONDS,
+      questions: sanitizeQuestions(
+        parseArray(legacy) ?? DEFAULT_QUESTIONS,
+        `${now}_`,
+      ),
+    },
+  ]
+}
+
 export function normalizeImportedGroups(
   parsed: unknown,
   now: number = Date.now(),
@@ -58,14 +108,7 @@ export function normalizeImportedGroups(
       id: now.toString() + '_' + idx,
       name: (g.name || '导入分组') + ' (导入)',
       timerSeconds: clampTimerSeconds(g.timerSeconds),
-      questions: g.questions
-        .filter((q: any) => q && typeof q.q === 'string')
-        .map((q: any, i: number) => ({
-          id: now.toString() + '_' + idx + '_' + i,
-          q: String(q.q),
-          a: String(q.a ?? ''),
-          difficulty: Math.max(1, Math.min(3, Number(q.difficulty) || 1)),
-        })),
+      questions: sanitizeQuestions(g.questions, `${now}_${idx}_`),
     })
   })
 

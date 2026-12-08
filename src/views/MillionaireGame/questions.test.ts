@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   DEFAULT_QUESTIONS,
   clampTimerSeconds,
+  loadGroups,
   normalizeImportedGroups,
   pickQuestion,
 } from './questions.ts'
@@ -32,6 +33,55 @@ test('clampTimerSeconds: 钳制到 5-120，非法值回退默认', () => {
   assert.equal(clampTimerSeconds(''), 15)
   assert.equal(clampTimerSeconds('abc'), 15)
   assert.equal(clampTimerSeconds(undefined), 15)
+})
+
+test('loadGroups: 新键可用时保留分组 id、名称与题目 id，夹制秒数', () => {
+  const saved = JSON.stringify([
+    {
+      id: 'g1',
+      name: 'A',
+      timerSeconds: 999,
+      questions: [{ id: 'q1', q: 'apple', a: '苹果' }],
+    },
+  ])
+  const groups = loadGroups(saved, null, 5000)
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].id, 'g1')
+  assert.equal(groups[0].name, 'A')
+  assert.equal(groups[0].timerSeconds, 120)
+  assert.equal(groups[0].questions[0].id, 'q1')
+})
+
+test('loadGroups: 仅有旧键时迁入裸题目并补唯一 id', () => {
+  const legacy = JSON.stringify([
+    { q: 'apple', a: '苹果' },
+    { q: 'cat', a: '猫' },
+  ])
+  const groups = loadGroups(null, legacy, 5000)
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].name, '默认题库')
+  assert.equal(groups[0].questions.length, 2)
+  const ids = groups[0].questions.map((q) => q.id)
+  assert.equal(new Set(ids).size, 2)
+  assert.ok(ids.every((id) => typeof id === 'string'))
+})
+
+test('loadGroups: 新键损坏或结构不对时回退默认题库', () => {
+  for (const saved of ['{bad json', '{}', '[]', '[null, { name: "x" }]']) {
+    const groups = loadGroups(saved, null, 5000)
+    assert.equal(groups.length, 1, saved)
+    assert.deepEqual(groups[0].questions, DEFAULT_QUESTIONS)
+  }
+})
+
+test('loadGroups: 补缺失的分组 id，丢弃非对象题目项', () => {
+  const saved = JSON.stringify([
+    { name: 'A', questions: [{ q: 'ok' }, null, 'junk'] },
+  ])
+  const groups = loadGroups(saved, null, 5000)
+  assert.equal(groups[0].id, '5000_0')
+  assert.equal(groups[0].questions.length, 1)
+  assert.equal(groups[0].questions[0].id, '5000_0_0')
 })
 
 test('normalizeImportedGroups: 数组与单对象输入', () => {
