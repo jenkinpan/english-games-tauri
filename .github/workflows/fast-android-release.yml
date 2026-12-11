@@ -5,6 +5,10 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布到已存在的 release（如 v3.7.0）；留空则新建 manual-release-<时间戳>'
+        required: false
 
 permissions:
   contents: write
@@ -78,7 +82,9 @@ jobs:
       - name: Get Version info
         id: get_version
         run: |
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
+          if [[ -n "${{ inputs.tag }}" ]]; then
+            echo "TAG_NAME=${{ inputs.tag }}" >> $GITHUB_OUTPUT
+          elif [[ $GITHUB_REF == refs/tags/* ]]; then
             echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
           else
             echo "TAG_NAME=manual-release-$(date +%s)" >> $GITHUB_OUTPUT
