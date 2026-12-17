@@ -28,11 +28,12 @@ export function pickQuestion(
   rng: () => number = Math.random,
 ): { question: Question | null; useCount: Map<string, number> } {
   const next = new Map(useCount)
-  if (qList.length === 0) return { question: null, useCount: next }
+  const usable = qList.filter((q) => q.q.trim() !== '')
+  if (usable.length === 0) return { question: null, useCount: next }
 
-  const counts = qList.map((q) => useCount.get(q.id) ?? 0)
+  const counts = usable.map((q) => useCount.get(q.id) ?? 0)
   const minCount = Math.min(...counts)
-  const available = qList.filter((q) => (useCount.get(q.id) ?? 0) === minCount)
+  const available = usable.filter((q) => (useCount.get(q.id) ?? 0) === minCount)
   const question =
     available[
       Math.min(available.length - 1, Math.floor(rng() * available.length))
@@ -56,7 +57,7 @@ function parseArray(raw: string | null): unknown[] | null {
 
 function sanitizeQuestions(list: unknown[], idPrefix: string): Question[] {
   return list
-    .filter((q: any) => q && typeof q.q === 'string')
+    .filter((q: any) => q && typeof q.q === 'string' && q.q.trim() !== '')
     .map((q: any, i: number) => ({
       id: typeof q.id === 'string' ? q.id : idPrefix + i,
       q: String(q.q),

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { buildChestPool, pickThreeChests, weightedRandom } from './chests.ts'
+import { EVENT_CLASS } from './types.ts'
 
 test('weightedRandom: 按权重命中', () => {
   const items = [
@@ -56,4 +57,16 @@ test('pickThreeChests: 负面不超过 1 个且非可重复类型不重复', () 
     .map((c) => c.gameType)
     .filter((t) => t !== 'lucky' && t !== 'empty')
   assert.equal(new Set(nonDupTypes).size, nonDupTypes.length)
+})
+
+test('EVENT_CLASS: 事件类型映射到正确的 CSS 类', () => {
+  assert.equal(EVENT_CLASS.freeze, 'event-freeze')
+  assert.equal(EVENT_CLASS.bad, 'event-bad')
+  assert.equal(EVENT_CLASS.attack, 'event-pvp')
+  assert.equal(EVENT_CLASS.freeze_spell, 'event-pvp')
+  assert.equal(EVENT_CLASS.empty, '')
+  assert.equal(EVENT_CLASS.lucky, 'event-lucky')
+  assert.equal(EVENT_CLASS.shield, 'event-lucky')
+  assert.equal(EVENT_CLASS.again, 'event-lucky')
+  assert.equal(EVENT_CLASS.warp_win, 'event-lucky')
 })

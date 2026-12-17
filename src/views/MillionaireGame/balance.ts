@@ -18,3 +18,7 @@ export function computeWarpTarget(
 
   return Math.min(raw, lastSafe)
 }
+
+export function computeWrongPenalty(score: number, reward: number): number {
+  return Math.min(score, Math.max(5, Math.floor(reward / 2)))
+}

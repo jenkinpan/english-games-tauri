@@ -23,8 +23,12 @@
           <button
             class="btn btn-sm"
             :class="teamMode ? 'btn-green' : 'btn-gray'"
+            :disabled="players.length !== 4"
+            :style="{ opacity: players.length === 4 ? 1 : 0.45 }"
             @click="toggleTeamMode"
-            title="2v2 战队模式 (需 4 玩家)"
+            :title="
+              players.length === 4 ? '2v2 战队模式' : '战队模式需 4 名玩家'
+            "
           >
             <i class="fas fa-users"></i>
             {{ teamMode ? '战队模式' : '个人模式' }}

@@ -10,10 +10,16 @@ import {
 import { message, save } from '@tauri-apps/plugin-dialog'
 import { writeTextFile } from '@tauri-apps/plugin-fs'
 import { useAudio } from '@/composables/useAudio'
+import { useSpeech } from '@/composables/useSpeech'
 import { buildTurnFlowPrompt, TURN_FLOW_STEPS } from './turnPrompt'
-import { coinsForAnswer, computeWarpTarget } from './balance'
+import {
+  coinsForAnswer,
+  computeWarpTarget,
+  computeWrongPenalty,
+} from './balance'
+import { rollDiceValue } from './dice'
 import { escapeHtml, sanitizeError } from './escape'
-import { getFreezeTargets } from './rules'
+import { getFreezeTargets, pickOpponents } from './rules'
 import { buildPathMap, generateBoardCells } from './board'
 import {
   DEFAULT_TIMER_SECONDS,
@@ -24,10 +30,12 @@ import {
 } from './questions'
 import { buildChestPool, CHEST_REWARD_MAP, pickThreeChests } from './chests'
 import { canBuyItem, SHOP_ITEMS } from './shop'
+import { EVENT_CLASS } from './types'
 import type {
   BoardCell,
   Chest,
   ChestRewardDisplay,
+  EventType,
   GameModal,
   ModalButton,
   PathCell,
@@ -41,6 +49,10 @@ export function useGameLogic() {
   // --- Constants ---
   const PATH_MAP: PathCell[] = buildPathMap(8, 6)
   const STORAGE_KEY = 'millionaire_data_v2'
+  let localIdSeq = 0
+  function nextLocalId(): string {
+    return `${Date.now()}_${localIdSeq++}`
+  }
 
   // --- State ---
   const boardCells = ref<BoardCell[]>([])
@@ -165,6 +177,7 @@ export function useGameLogic() {
   const TEAM_KEY = 'millionaire_team_mode'
   const teamMode = ref(localStorage.getItem(TEAM_KEY) === '1')
   function toggleTeamMode(): void {
+    if (!teamMode.value && playerCount.value !== 4) return
     teamMode.value = !teamMode.value
     localStorage.setItem(TEAM_KEY, teamMode.value ? '1' : '0')
   }
@@ -173,6 +186,13 @@ export function useGameLogic() {
   }
   function teamColor(playerId: number): string {
     return teamOf(playerId) === 'A' ? 'var(--ctp-red)' : 'var(--ctp-blue)'
+  }
+  function opponentsOf(playerId: number): Player[] {
+    return pickOpponents(
+      players.value,
+      playerId,
+      teamMode.value && playerCount.value === 4,
+    )
   }
   const teamScores = computed(() => {
     const a = players.value
@@ -223,6 +243,7 @@ export function useGameLogic() {
 
   // --- Audio ---
   const { playTone: playRawTone, close } = useAudio()
+  const { speak, cancel: cancelSpeech } = useSpeech()
   let disposed = false
 
   const SFX = {
@@ -237,54 +258,54 @@ export function useGameLogic() {
     },
     roll: () => {
       let count = 0
-      const interval = setInterval(() => {
+      const interval = repeat(() => {
         if (disposed) {
-          clearInterval(interval)
+          cancelRepeat(interval)
           return
         }
         SFX.playTone(200 + Math.random() * 100, 'square', 0.05)
         count++
-        if (count > 8) clearInterval(interval)
+        if (count > 8) cancelRepeat(interval)
       }, 60)
     },
     win: () => {
       ;[440, 554, 659, 880].forEach((f, i) =>
-        setTimeout(() => SFX.playTone(f, 'sine', 0.3), i * 150),
+        later(() => SFX.playTone(f, 'sine', 0.3), i * 150),
       )
     },
     correct: () => {
       SFX.playTone(600, 'sine', 0.1)
-      setTimeout(() => SFX.playTone(900, 'sine', 0.2), 100)
+      later(() => SFX.playTone(900, 'sine', 0.2), 100)
     },
     wrong: () => {
       SFX.playTone(150, 'sawtooth', 0.3)
-      setTimeout(() => SFX.playTone(100, 'sawtooth', 0.3), 200)
+      later(() => SFX.playTone(100, 'sawtooth', 0.3), 200)
     },
     magic: () => {
       SFX.playTone(1200, 'triangle', 0.5)
     },
     shield: () => {
       SFX.playTone(300, 'sine', 0.1)
-      setTimeout(() => SFX.playTone(500, 'sine', 0.3), 100)
+      later(() => SFX.playTone(500, 'sine', 0.3), 100)
     },
     // Dramatic chest-opening sequence
     chestOpen: () => {
       // Low rumble
       SFX.playTone(80, 'sawtooth', 0.18, 0.15)
-      setTimeout(() => SFX.playTone(130, 'sawtooth', 0.15, 0.12), 180)
+      later(() => SFX.playTone(130, 'sawtooth', 0.15, 0.12), 180)
       // Rising pitch
-      setTimeout(() => SFX.playTone(280, 'sine', 0.2, 0.18), 420)
-      setTimeout(() => SFX.playTone(460, 'sine', 0.2, 0.2), 650)
-      setTimeout(() => SFX.playTone(680, 'triangle', 0.25, 0.22), 880)
+      later(() => SFX.playTone(280, 'sine', 0.2, 0.18), 420)
+      later(() => SFX.playTone(460, 'sine', 0.2, 0.2), 650)
+      later(() => SFX.playTone(680, 'triangle', 0.25, 0.22), 880)
       // Climax burst
-      setTimeout(() => {
+      later(() => {
         SFX.playTone(980, 'triangle', 0.35, 0.25)
         SFX.playTone(1460, 'sine', 0.2, 0.18)
       }, 1100)
       // Sparkle trail
-      setTimeout(() => {
+      later(() => {
         ;[780, 980, 1180, 1380].forEach((f, i) =>
-          setTimeout(() => SFX.playTone(f, 'sine', 0.18, 0.14), i * 85),
+          later(() => SFX.playTone(f, 'sine', 0.18, 0.14), i * 85),
         )
       }, 1400)
     },
@@ -330,6 +351,7 @@ export function useGameLogic() {
     diceStyle.value = {
       transform: 'translateZ(-50px) rotateX(-25deg) rotateY(-35deg)',
     }
+    isRolling.value = false
     lastDiceResult.value = null
     totalRolls.value = 0
 
@@ -397,6 +419,10 @@ export function useGameLogic() {
     const n = playerCount.value + delta
     if (n < 2 || n > 4) return
     playerCount.value = n
+    if (n !== 4 && teamMode.value) {
+      teamMode.value = false
+      localStorage.setItem(TEAM_KEY, '0')
+    }
     resetGame()
   }
 
@@ -450,6 +476,9 @@ export function useGameLogic() {
     selectedChest.value = -1
     pendingChestCallback = null
     isRolling.value = false
+    diceStyle.value = {
+      transform: 'translateZ(-50px) rotateX(-25deg) rotateY(-35deg)',
+    }
 
     players.value = snap.players.map((p) => ({ ...p, style: {} }))
     currentPlayer.value = snap.currentPlayer
@@ -496,23 +525,19 @@ export function useGameLogic() {
 
     later(() => {
       isRolling.value = false
-      let result = Math.floor(Math.random() * 6) + 1
-
-      if (p.justHitTrap) {
-        result = Math.floor(Math.random() * 4) + 3
-        p.justHitTrap = false
-      } else {
-        if (totalRolls.value < 8 && lastDiceResult.value !== null) {
-          while (result === lastDiceResult.value) {
-            result = Math.floor(Math.random() * 6) + 1
-          }
-        }
-      }
+      const hitTrap = p.justHitTrap
+      const result = rollDiceValue({
+        totalRolls: totalRolls.value,
+        lastDiceResult: lastDiceResult.value,
+        justHitTrap: hitTrap,
+      })
+      p.justHitTrap = false
 
       lastDiceResult.value = result
       totalRolls.value++
 
       addLog(`🎲 P${p.id} 掷出 ${result}`)
+      if (hitTrap) addLog(`⚡ P${p.id} 陷阱余威：本掷保底 3`)
 
       const tiltX = -10
       const tiltY = -5
@@ -646,7 +671,11 @@ export function useGameLogic() {
       questionUseCount.value,
     )
     questionUseCount.value = useCount
-    if (!q) return
+    if (!q) {
+      addLog('📭 题库为空，跳过答题')
+      nextPlayer()
+      return
+    }
     const diff = Math.max(1, Math.min(3, q.difficulty ?? 1))
     const stars = '★'.repeat(diff) + '☆'.repeat(3 - diff)
     const reward = diff * 10
@@ -661,6 +690,13 @@ export function useGameLogic() {
       '<i class="fas fa-scroll"></i> 智慧试炼',
       `<div class="modal-q-box">${diffBar}<div class="q-text">${escapeHtml(q.q)}</div></div>`,
       [
+        {
+          text: '<i class="fas fa-volume-up"></i> 朗读',
+          class: 'btn-sky',
+          action: () => {
+            speak(q.q)
+          },
+        },
         {
           text: '<i class="fas fa-eye"></i> 看答案',
           class: 'btn-yellow',
@@ -724,7 +760,7 @@ export function useGameLogic() {
     const p = players.value.find((p) => p.id === currentPlayer.value)
     if (!p) return
     const reward = currentQuestionReward.value
-    const penalty = Math.min(p.score, Math.max(5, Math.floor(reward / 2)))
+    const penalty = computeWrongPenalty(p.score, reward)
     if (penalty > 0) p.score -= penalty
     addLog(`❌ P${p.id} 答错，退回${penalty ? ` -${penalty}分` : ''}`)
     p.position = lastPos
@@ -767,13 +803,7 @@ export function useGameLogic() {
     pendingChestCallback = () => {
       const chosen = chests[selectedChest.value]
       const cell = boardCells.value[posIndex]
-      cell.eventClass = ['bad', 'freeze'].includes(chosen.gameType)
-        ? 'event-bad'
-        : ['attack', 'freeze_spell'].includes(chosen.gameType)
-          ? 'event-pvp'
-          : chosen.gameType === 'empty'
-            ? ''
-            : 'event-lucky'
+      cell.eventClass = EVENT_CLASS[chosen.gameType as EventType] ?? ''
       cell.content = chosen.icon
       const overriddenCell = { ...cell, type: chosen.gameType }
       executeEventEffect(overriddenCell, p)
@@ -910,7 +940,10 @@ export function useGameLogic() {
 
   // Freeze spell — keep modal only for target selection and shield decision
   function handleFreezeSpellProcess() {
-    const targets = getFreezeTargets(players.value, currentPlayer.value)
+    const targets = getFreezeTargets(
+      opponentsOf(currentPlayer.value),
+      currentPlayer.value,
+    )
 
     if (targets.length === 0) {
       addLog(`❄️ P${currentPlayer.value} 无对手可石化`)
@@ -956,6 +989,7 @@ export function useGameLogic() {
 
   // executeEventEffect — no notification-only modals; effects fire immediately
   function executeEventEffect(cell: BoardCell, p: Player): void {
+    cell.eventClass = EVENT_CLASS[cell.type as EventType] ?? ''
     switch (cell.type) {
       case 'empty':
         cell.content = 'fas fa-question'
@@ -966,22 +1000,13 @@ export function useGameLogic() {
 
       case 'shield':
         SFX.shield()
-        if (p.hasShield) {
-          cell.eventClass = 'event-lucky'
-          cell.content = 'fas fa-angle-double-right'
-          addLog(`⚡ P${p.id} 魔力溢出 +2格`)
-          simpleMove(2, true)
-        } else {
-          cell.eventClass = 'event-lucky'
-          cell.content = 'fas fa-shield-alt'
-          addLog(`🛡️ P${p.id} 获得护盾`)
-          p.hasShield = true
-          nextPlayer()
-        }
+        cell.content = 'fas fa-shield-alt'
+        addLog(`🛡️ P${p.id} 获得护盾`)
+        p.hasShield = true
+        nextPlayer()
         break
 
       case 'lucky':
-        cell.eventClass = 'event-lucky'
         cell.content = 'fas fa-gem'
         SFX.correct()
         p.coins += 2
@@ -990,7 +1015,6 @@ export function useGameLogic() {
         break
 
       case 'warp_win': {
-        cell.eventClass = 'event-lucky'
         cell.content = 'fas fa-rocket'
         const othersPos = players.value
           .filter((pl) => pl.id !== p.id)
@@ -1021,7 +1045,6 @@ export function useGameLogic() {
       }
 
       case 'bad':
-        cell.eventClass = 'event-bad'
         cell.content = 'fas fa-bomb'
         askShield({
           victim: p,
@@ -1049,7 +1072,6 @@ export function useGameLogic() {
         break
 
       case 'freeze':
-        cell.eventClass = 'event-freeze'
         cell.content = 'fas fa-skull'
         askShield({
           victim: p,
@@ -1077,7 +1099,6 @@ export function useGameLogic() {
         break
 
       case 'again':
-        cell.eventClass = 'event-lucky'
         p.coins += 1
         if (extraTurnThisRound.value) {
           cell.content = 'fas fa-gem'
@@ -1095,11 +1116,8 @@ export function useGameLogic() {
         break
 
       case 'attack': {
-        cell.eventClass = 'event-pvp'
         cell.content = 'fas fa-meteor'
-        const others = players.value.filter(
-          (pl) => pl.id !== currentPlayer.value,
-        )
+        const others = opponentsOf(currentPlayer.value)
 
         if (others.length === 0) {
           addLog(`☄️ P${p.id} 无对手可攻击`)
@@ -1117,7 +1135,6 @@ export function useGameLogic() {
       }
 
       case 'freeze_spell':
-        cell.eventClass = 'event-pvp'
         cell.content = 'fas fa-snowflake'
         handleFreezeSpellProcess()
         break
@@ -1201,7 +1218,8 @@ export function useGameLogic() {
     }
 
     if (itemId === 'freeze') {
-      const targets = players.value.filter((pl) => pl.id !== p.id && !pl.frozen)
+      const targets = opponentsOf(p.id).filter((pl) => !pl.frozen)
+      if (targets.length === 0) return
       closeShop()
       pickOpponent({
         targets,
@@ -1217,7 +1235,7 @@ export function useGameLogic() {
     }
 
     if (itemId === 'swap') {
-      const targets = players.value.filter((pl) => pl.id !== p.id)
+      const targets = opponentsOf(p.id)
       closeShop()
       pickOpponent({
         targets,
@@ -1239,7 +1257,7 @@ export function useGameLogic() {
     }
 
     if (itemId === 'push') {
-      const targets = players.value.filter((pl) => pl.id !== p.id)
+      const targets = opponentsOf(p.id)
       closeShop()
       pickOpponent({
         targets,
@@ -1303,6 +1321,7 @@ export function useGameLogic() {
     })
   }
 
+  // title/body/button.text 均为原始 HTML，用户输入必须先经 escapeHtml/sanitizeError 转义
   function showModal(
     title: string,
     htmlContent: string,
@@ -1340,6 +1359,7 @@ export function useGameLogic() {
   function closeModal(): void {
     gameModal.show = false
     stopTimer()
+    cancelSpeech()
   }
 
   // --- Group & Question Management ---
@@ -1372,7 +1392,7 @@ export function useGameLogic() {
 
   function createGroup(): void {
     const newGroup: QuestionGroup = {
-      id: Date.now().toString(),
+      id: nextLocalId(),
       name: `新分组 ${questionGroups.value.length + 1}`,
       questions: [],
       timerSeconds: DEFAULT_TIMER_SECONDS,
@@ -1406,7 +1426,7 @@ export function useGameLogic() {
   function addQuestion(): void {
     if (!currentGroup.value) return
     currentGroup.value.questions.push({
-      id: Date.now().toString(),
+      id: nextLocalId(),
       q: '',
       a: '',
       difficulty: 1,
@@ -1436,7 +1456,10 @@ export function useGameLogic() {
       const path = await save({
         defaultPath: `millionaire-questions-${ts}.json`,
       })
-      if (path) await writeTextFile(path, data)
+      if (path) {
+        await writeTextFile(path, data)
+        showFileResult('导出', '题库已导出到所选文件', true)
+      }
     } catch (err) {
       showFileResult('导出', sanitizeError(String(err)), false)
     }

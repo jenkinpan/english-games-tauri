@@ -25,6 +25,21 @@ test('pickQuestion: 空题库返回 null', () => {
   assert.equal(r.question, null)
 })
 
+test('pickQuestion: 跳过空题目', () => {
+  const list = [
+    { id: 'e1', q: '', a: '' },
+    { id: 'e2', q: 'apple', a: '苹果' },
+  ]
+  const r = pickQuestion(list, new Map(), () => 0)
+  assert.ok(r.question)
+  assert.equal(r.question!.id, 'e2')
+})
+
+test('pickQuestion: 全为空题目返回 null', () => {
+  const r = pickQuestion([{ id: 'e1', q: '  ', a: '' }], new Map(), () => 0)
+  assert.equal(r.question, null)
+})
+
 test('clampTimerSeconds: 钳制到 5-120，非法值回退默认', () => {
   assert.equal(clampTimerSeconds(5), 5)
   assert.equal(clampTimerSeconds(60), 60)

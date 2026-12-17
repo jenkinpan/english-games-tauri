@@ -78,3 +78,26 @@ export interface GameModal {
   body: string
   buttons: ModalButton[]
 }
+
+export type EventType =
+  | 'empty'
+  | 'shield'
+  | 'lucky'
+  | 'warp_win'
+  | 'bad'
+  | 'freeze'
+  | 'again'
+  | 'attack'
+  | 'freeze_spell'
+
+export const EVENT_CLASS: Record<EventType, string> = {
+  empty: '',
+  shield: 'event-lucky',
+  lucky: 'event-lucky',
+  warp_win: 'event-lucky',
+  again: 'event-lucky',
+  bad: 'event-bad',
+  freeze: 'event-freeze',
+  attack: 'event-pvp',
+  freeze_spell: 'event-pvp',
+}

@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { coinsForAnswer, computeWarpTarget } from './balance.ts'
+import {
+  coinsForAnswer,
+  computeWarpTarget,
+  computeWrongPenalty,
+} from './balance.ts'
 
 test('coinsForAnswer: 难度1-3 分别得 3/6/9 金币', () => {
   assert.equal(coinsForAnswer(10), 3)
@@ -37,4 +41,12 @@ test('computeWarpTarget: 已在终点前一格时冲线获胜', () => {
 
 test('computeWarpTarget: 无对手时前进 5 格', () => {
   assert.equal(computeWarpTarget(20, [], 47), 25)
+})
+
+test('computeWrongPenalty: 扣分 = max(5, 奖励一半)，不超过当前分', () => {
+  assert.equal(computeWrongPenalty(100, 10), 5)
+  assert.equal(computeWrongPenalty(100, 20), 10)
+  assert.equal(computeWrongPenalty(100, 30), 15)
+  assert.equal(computeWrongPenalty(3, 30), 3)
+  assert.equal(computeWrongPenalty(0, 30), 0)
 })

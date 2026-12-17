@@ -875,9 +875,6 @@
 }
 
 /* ──────────── 三屏宝箱场景 ──────────── */
-.chest-scene-modal .modal-content {
-  display: none;
-}
 .chest-scene-modal {
   z-index: 2100;
   background: rgba(0, 0, 0, 0.92) !important;
