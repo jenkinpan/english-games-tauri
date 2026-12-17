@@ -49,6 +49,7 @@ export function useGameLogic() {
   // --- Constants ---
   const PATH_MAP: PathCell[] = buildPathMap(8, 6)
   const STORAGE_KEY = 'millionaire_data_v2'
+  const GAME_STATE_KEY = 'millionaire_game_state'
   let localIdSeq = 0
   function nextLocalId(): string {
     return `${Date.now()}_${localIdSeq++}`
@@ -1376,6 +1377,64 @@ export function useGameLogic() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(questionGroups.value))
   }
 
+  interface GameStateData {
+    players: Player[]
+    currentPlayer: number
+    playerCount: number
+    gameActive: boolean
+    extraTurnThisRound: boolean
+    lastDiceResult: number | null
+    totalRolls: number
+    questionUseCount: Array<[string, number]>
+    boardCells: BoardCell[]
+    gameLog: string[]
+    currentGroupId: string
+  }
+
+  function saveGameState(): void {
+    const data: GameStateData = {
+      players: JSON.parse(JSON.stringify(players.value)),
+      currentPlayer: currentPlayer.value,
+      playerCount: playerCount.value,
+      gameActive: gameActive.value,
+      extraTurnThisRound: extraTurnThisRound.value,
+      lastDiceResult: lastDiceResult.value,
+      totalRolls: totalRolls.value,
+      questionUseCount: Array.from(questionUseCount.value.entries()),
+      boardCells: JSON.parse(JSON.stringify(boardCells.value)),
+      gameLog: [...gameLog.value],
+      currentGroupId: currentGroupId.value,
+    }
+    localStorage.setItem(GAME_STATE_KEY, JSON.stringify(data))
+  }
+
+  function restoreGameState(): boolean {
+    const raw = localStorage.getItem(GAME_STATE_KEY)
+    if (!raw) return false
+    try {
+      const d = JSON.parse(raw) as GameStateData
+      if (!Array.isArray(d.players) || !Array.isArray(d.boardCells)) {
+        return false
+      }
+      players.value = d.players.map((p) => ({ ...p, style: {} }))
+      currentPlayer.value = d.currentPlayer
+      playerCount.value = d.playerCount
+      gameActive.value = d.gameActive
+      extraTurnThisRound.value = d.extraTurnThisRound
+      lastDiceResult.value = d.lastDiceResult
+      totalRolls.value = d.totalRolls
+      questionUseCount.value = new Map(d.questionUseCount)
+      boardCells.value = d.boardCells
+      gameLog.value = d.gameLog
+      if (questionGroups.value.some((g) => g.id === d.currentGroupId)) {
+        currentGroupId.value = d.currentGroupId
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+
   let saveTimer: number | null = null
 
   watch(
@@ -1386,6 +1445,32 @@ export function useGameLogic() {
         saveTimer = null
         saveData()
       }, 300)
+    },
+    { deep: true },
+  )
+
+  let gameStateTimer: number | null = null
+
+  watch(
+    [
+      players,
+      currentPlayer,
+      playerCount,
+      gameActive,
+      extraTurnThisRound,
+      lastDiceResult,
+      totalRolls,
+      questionUseCount,
+      boardCells,
+      gameLog,
+      currentGroupId,
+    ],
+    () => {
+      if (gameStateTimer !== null) window.clearTimeout(gameStateTimer)
+      gameStateTimer = window.setTimeout(() => {
+        gameStateTimer = null
+        saveGameState()
+      }, 500)
     },
     { deep: true },
   )
@@ -1581,7 +1666,13 @@ export function useGameLogic() {
     document.body.style.overflow = 'hidden'
     document.body.style.overscrollBehavior = 'none'
     loadData()
-    resetGame()
+    if (!restoreGameState()) {
+      resetGame()
+    } else {
+      isRolling.value = false
+      diceMsg.value = '点击骰子开始'
+      nextTick(updatePlayerVisuals)
+    }
     window.addEventListener('resize', updatePlayerVisuals)
     window.addEventListener('keydown', handleKey)
   })
@@ -1594,6 +1685,11 @@ export function useGameLogic() {
       saveTimer = null
       saveData()
     }
+    if (gameStateTimer !== null) {
+      window.clearTimeout(gameStateTimer)
+      gameStateTimer = null
+    }
+    saveGameState()
     window.removeEventListener('resize', updatePlayerVisuals)
     window.removeEventListener('keydown', handleKey)
     document.body.style.overflow = ''
