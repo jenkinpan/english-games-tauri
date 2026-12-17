@@ -28,7 +28,7 @@ export function pickQuestion(
   rng: () => number = Math.random,
 ): { question: Question | null; useCount: Map<string, number> } {
   const next = new Map(useCount)
-  const usable = qList.filter((q) => q.q.trim() !== '')
+  const usable = qList.filter((q) => q.q.trim() !== '' && q.a.trim() !== '')
   if (usable.length === 0) return { question: null, useCount: next }
 
   const counts = usable.map((q) => useCount.get(q.id) ?? 0)

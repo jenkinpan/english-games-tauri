@@ -35,6 +35,16 @@ test('pickQuestion: 跳过空题目', () => {
   assert.equal(r.question!.id, 'e2')
 })
 
+test('pickQuestion: 跳过空答案题目', () => {
+  const list = [
+    { id: 'e1', q: 'apple', a: '' },
+    { id: 'e2', q: 'banana', a: '香蕉' },
+  ]
+  const r = pickQuestion(list, new Map(), () => 0)
+  assert.ok(r.question)
+  assert.equal(r.question!.id, 'e2')
+})
+
 test('pickQuestion: 全为空题目返回 null', () => {
   const r = pickQuestion([{ id: 'e1', q: '  ', a: '' }], new Map(), () => 0)
   assert.equal(r.question, null)

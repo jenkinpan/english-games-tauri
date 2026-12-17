@@ -1538,6 +1538,8 @@ export function useGameLogic() {
 
     if (isOverlayOpen.value) return
 
+    if (target?.tagName === 'BUTTON') return
+
     if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault()
       rollDice()
