@@ -238,9 +238,7 @@ export function useGameLogic() {
     }),
   )
 
-  watch(currentGroupId, () => {
-    questionUseCount.value.clear()
-  })
+  watch(currentGroupId, () => questionUseCount.value.clear(), { flush: 'sync' })
 
   // --- Audio ---
   const { playTone: playRawTone, close } = useAudio()
@@ -505,6 +503,7 @@ export function useGameLogic() {
     if (!p) return
 
     captureSnapshot()
+    saveGameState()
     isTurnProcessing.value = true
 
     if (p.frozen) {
@@ -520,6 +519,10 @@ export function useGameLogic() {
       return
     }
 
+    animateRoll(p)
+  }
+
+  function animateRoll(p: Player): void {
     SFX.roll()
     isRolling.value = true
     diceMsg.value = '命运转动中...'
@@ -595,9 +598,8 @@ export function useGameLogic() {
                 action: () => {
                   p.canReroll = false
                   closeModal()
-                  isTurnProcessing.value = false
                   addLog(`🎲 P${p.id} 使用再投`)
-                  rollDice()
+                  animateRoll(p)
                 },
               },
             ],
@@ -1194,12 +1196,23 @@ export function useGameLogic() {
     showShop.value = false
   }
 
+  const shopOpponents = computed(() => opponentsOf(currentPlayer.value))
+  const freezeTargets = computed(() =>
+    shopOpponents.value.filter((player) => !player.frozen),
+  )
+
+  function shopItemAvailable(item: ShopItem): boolean {
+    const player = players.value.find((p) => p.id === currentPlayer.value)
+    const targets = item.id === 'freeze' ? freezeTargets.value : shopOpponents.value
+    return !!player && canBuyItem(item, player, targets)
+  }
+
   function buyShopItem(itemId: ShopItem['id']): void {
     const p = players.value.find((pl) => pl.id === currentPlayer.value)
     if (!p) return
     const item = SHOP_ITEMS.find((s) => s.id === itemId)
     if (!item) return
-    if (!canBuyItem(item, p, players.value)) return
+    if (!shopItemAvailable(item)) return
 
     if (itemId === 'reroll') {
       p.coins -= item.cost
@@ -1219,7 +1232,7 @@ export function useGameLogic() {
     }
 
     if (itemId === 'freeze') {
-      const targets = opponentsOf(p.id).filter((pl) => !pl.frozen)
+      const targets = freezeTargets.value
       if (targets.length === 0) return
       closeShop()
       pickOpponent({
@@ -1392,6 +1405,8 @@ export function useGameLogic() {
   }
 
   function saveGameState(): void {
+    // A pending roll can only resume from its pre-roll checkpoint.
+    if (isTurnProcessing.value && gameActive.value) return
     const data: GameStateData = {
       players: JSON.parse(JSON.stringify(players.value)),
       currentPlayer: currentPlayer.value,
@@ -1423,11 +1438,11 @@ export function useGameLogic() {
       extraTurnThisRound.value = d.extraTurnThisRound
       lastDiceResult.value = d.lastDiceResult
       totalRolls.value = d.totalRolls
-      questionUseCount.value = new Map(d.questionUseCount)
       boardCells.value = d.boardCells
       gameLog.value = d.gameLog
       if (questionGroups.value.some((g) => g.id === d.currentGroupId)) {
         currentGroupId.value = d.currentGroupId
+        questionUseCount.value = new Map(d.questionUseCount)
       }
       return true
     } catch {
@@ -1457,6 +1472,7 @@ export function useGameLogic() {
       currentPlayer,
       playerCount,
       gameActive,
+      isTurnProcessing,
       extraTurnThisRound,
       lastDiceResult,
       totalRolls,
@@ -1750,5 +1766,7 @@ export function useGameLogic() {
     openShop,
     closeShop,
     buyShopItem,
+    shopItemAvailable,
+    freezeTargets,
   }
 }

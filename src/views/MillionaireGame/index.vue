@@ -576,24 +576,7 @@
             v-for="item in SHOP_ITEMS"
             :key="item.id"
             class="shop-item"
-            :class="{
-              affordable:
-                (players.find((p) => p.id === currentPlayer)?.coins ?? 0) >=
-                  item.cost &&
-                !(
-                  item.id === 'shield' &&
-                  players.find((p) => p.id === currentPlayer)?.hasShield
-                ) &&
-                !(
-                  item.id === 'reroll' &&
-                  players.find((p) => p.id === currentPlayer)?.canReroll
-                ) &&
-                !(
-                  item.id === 'freeze' &&
-                  players.filter((p) => p.id !== currentPlayer && !p.frozen)
-                    .length === 0
-                ),
-            }"
+            :class="{ affordable: shopItemAvailable(item) }"
             :style="{ '--item-color': item.color }"
             @click="buyShopItem(item.id)"
           >
@@ -624,14 +607,10 @@
               已持有再投
             </div>
             <div
-              v-else-if="
-                item.id === 'freeze' &&
-                players.filter((p) => p.id !== currentPlayer && !p.frozen)
-                  .length === 0
-              "
+              v-else-if="item.id === 'freeze' && freezeTargets.length === 0"
               class="shop-item-locked"
             >
-              无可选目标
+              所有对手均已石化
             </div>
             <div
               v-else-if="
@@ -1016,6 +995,8 @@ const {
   openShop,
   closeShop,
   buyShopItem,
+  shopItemAvailable,
+  freezeTargets,
 } = useGameLogic()
 </script>
 
