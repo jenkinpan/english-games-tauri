@@ -79,6 +79,25 @@ test('答题中自动存档、离开再进入均恢复掷骰前的回合', () =>
     await reachQuestion(game)
   }))
 
+test('事件结算后撤销并续局，完整恢复掷骰前存档', () =>
+  withSession(async ({ mount, leave, storage }) => {
+    const game = mount()
+    // 火箭格直接结算，确保本次回合会改变棋盘、玩家位置和得分。
+    for (const cell of game.boardCells.value) cell.type = 'warp_win'
+    await reachQuestion(game)
+    const checkpoint = JSON.parse(storage.get('millionaire_game_state'))
+    game.gameModal.buttons.find((button) => button.text.includes('答对')).action()
+    assert.equal(game.currentPlayer.value, 2)
+    assert.ok(game.players.value[0].score > 0)
+    game.undo()
+    leave()
+    assert.deepEqual(JSON.parse(storage.get('millionaire_game_state')), checkpoint)
+    const resumed = mount()
+    assert.equal(resumed.currentPlayer.value, 1)
+    assert.equal(resumed.players.value[0].position, 0)
+    await reachQuestion(resumed)
+  }))
+
 test('完成答题后续局保留抽题记录，切换题组才清空', () =>
   withSession(async ({ mount, leave, storage }) => {
     let game = mount()

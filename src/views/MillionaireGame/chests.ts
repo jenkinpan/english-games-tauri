@@ -102,7 +102,6 @@ export const CHEST_REWARD_MAP: Record<string, ChestRewardDisplay> = {
 export interface ChestPoolItem {
   gameType: string
   icon: string
-  reward: ChestRewardDisplay
   weight: number
 }
 
@@ -137,49 +136,41 @@ export function buildChestPool(
     {
       gameType: 'empty',
       icon: 'fas fa-question',
-      reward: CHEST_REWARD_MAP.empty,
       weight: w(8, 15, 18),
     },
     {
       gameType: 'lucky',
       icon: 'fas fa-gem',
-      reward: CHEST_REWARD_MAP.lucky,
       weight: w(35, 25, 10),
     },
     {
       gameType: hasShield ? 'lucky' : 'shield',
       icon: 'fas fa-shield-alt',
-      reward: hasShield ? CHEST_REWARD_MAP.lucky : CHEST_REWARD_MAP.shield,
       weight: w(20, 15, 8),
     },
     {
       gameType: 'again',
       icon: 'fas fa-bolt',
-      reward: CHEST_REWARD_MAP.again,
       weight: w(22, 18, 10),
     },
     {
       gameType: 'bad',
       icon: 'fas fa-bomb',
-      reward: CHEST_REWARD_MAP.bad,
       weight: w(10, 20, 28),
     },
     {
       gameType: 'freeze',
       icon: 'fas fa-skull',
-      reward: CHEST_REWARD_MAP.freeze,
       weight: w(5, 10, 16),
     },
     {
       gameType: 'attack',
       icon: 'fas fa-meteor',
-      reward: CHEST_REWARD_MAP.attack,
       weight: w(14, 10, 6),
     },
     {
       gameType: 'freeze_spell',
       icon: 'fas fa-snowflake',
-      reward: CHEST_REWARD_MAP.freeze_spell,
       weight: w(18, 12, 6),
     },
   ]

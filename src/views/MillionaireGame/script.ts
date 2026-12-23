@@ -44,7 +44,9 @@ import type {
   ShopItem,
 } from './types'
 
-// --- Composable Logic ---
+// Base X/Y rotation in degrees for faces 1 through 6.
+const DICE_FACE_ANGLES = [[0, 0], [0, -90], [0, -180], [0, 90], [-90, 0], [90, 0]] as const
+
 export function useGameLogic() {
   // --- Constants ---
   const PATH_MAP: PathCell[] = buildPathMap(8, 6)
@@ -445,16 +447,16 @@ export function useGameLogic() {
     )
   }
 
-  function captureSnapshot(): void {
-    lastSnapshot.value = {
-      players: JSON.parse(JSON.stringify(players.value)),
+  function readTurnState(): GameSnapshot {
+    return {
+      players: players.value,
       currentPlayer: currentPlayer.value,
       extraTurnThisRound: extraTurnThisRound.value,
       lastDiceResult: lastDiceResult.value,
       totalRolls: totalRolls.value,
       questionUseCount: Array.from(questionUseCount.value.entries()),
-      boardCells: JSON.parse(JSON.stringify(boardCells.value)),
-      gameLog: [...gameLog.value],
+      boardCells: boardCells.value,
+      gameLog: gameLog.value,
     }
   }
 
@@ -502,7 +504,7 @@ export function useGameLogic() {
     const p = players.value.find((p) => p.id === currentPlayer.value)
     if (!p) return
 
-    captureSnapshot()
+    lastSnapshot.value = JSON.parse(JSON.stringify(readTurnState()))
     saveGameState()
     isTurnProcessing.value = true
 
@@ -545,36 +547,9 @@ export function useGameLogic() {
 
       const tiltX = -10
       const tiltY = -5
-      let rx = 0,
-        ry = 0
-      switch (result) {
-        case 1:
-          rx = 0 + tiltX
-          ry = 0 + tiltY
-          break
-        case 2:
-          rx = 0 + tiltX
-          ry = -90 + tiltY
-          break
-        case 3:
-          rx = 0 + tiltX
-          ry = -180 + tiltY
-          break
-        case 4:
-          rx = 0 + tiltX
-          ry = 90 + tiltY
-          break
-        case 5:
-          rx = -90 + tiltX
-          ry = 0 + tiltY
-          break
-        case 6:
-          rx = 90 + tiltX
-          ry = 0 + tiltY
-          break
-      }
+      const [rx, ry] = DICE_FACE_ANGLES[result - 1]
       diceStyle.value = {
-        transform: `translateZ(-50px) rotateX(${rx + 720}deg) rotateY(${ry + 720}deg)`,
+        transform: `translateZ(-50px) rotateX(${rx + tiltX + 720}deg) rotateY(${ry + tiltY + 720}deg)`,
       }
       diceMsg.value = `点数：${result}`
       later(() => {
@@ -943,10 +918,7 @@ export function useGameLogic() {
 
   // Freeze spell — keep modal only for target selection and shield decision
   function handleFreezeSpellProcess() {
-    const targets = getFreezeTargets(
-      opponentsOf(currentPlayer.value),
-      currentPlayer.value,
-    )
+    const targets = freezeTargets.value
 
     if (targets.length === 0) {
       addLog(`❄️ P${currentPlayer.value} 无对手可石化`)
@@ -1014,7 +986,7 @@ export function useGameLogic() {
         SFX.correct()
         p.coins += 2
         addLog(`✨ P${p.id} 幸运 +2格 +2金币`)
-        simpleMove(2, true)
+        simpleMove(2)
         break
 
       case 'warp_win': {
@@ -1063,13 +1035,13 @@ export function useGameLogic() {
           onRefuse: () => {
             p.justHitTrap = true
             addLog(`💣 P${p.id} 触发陷阱 -2格`)
-            simpleMove(-2, true)
+            simpleMove(-2)
           },
           onNoShield: () => {
             SFX.wrong()
             addLog(`💣 P${p.id} 触发陷阱 -2格`)
             p.justHitTrap = true
-            simpleMove(-2, true)
+            simpleMove(-2)
           },
         })
         break
@@ -1107,7 +1079,7 @@ export function useGameLogic() {
           cell.content = 'fas fa-gem'
           SFX.correct()
           addLog(`✨ P${p.id} 魔力溢出(连锁) +2格 +1金币`)
-          simpleMove(2, true)
+          simpleMove(2)
         } else {
           extraTurnThisRound.value = true
           cell.content = 'fas fa-bolt'
@@ -1144,7 +1116,7 @@ export function useGameLogic() {
     }
   }
 
-  function simpleMove(steps: number, endTurn: boolean): void {
+  function simpleMove(steps: number): void {
     const p = players.value.find((p) => p.id === currentPlayer.value)
     if (!p) return
     // 位移类奖励只改位置不结算落点事件，避免连锁触发
@@ -1158,7 +1130,7 @@ export function useGameLogic() {
       handleWin(currentPlayer.value)
       return
     }
-    if (endTurn) nextPlayer()
+    nextPlayer()
   }
 
   function showEventModal(
@@ -1198,7 +1170,7 @@ export function useGameLogic() {
 
   const shopOpponents = computed(() => opponentsOf(currentPlayer.value))
   const freezeTargets = computed(() =>
-    shopOpponents.value.filter((player) => !player.frozen),
+    getFreezeTargets(shopOpponents.value, currentPlayer.value),
   )
 
   function shopItemAvailable(item: ShopItem): boolean {
@@ -1390,17 +1362,9 @@ export function useGameLogic() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(questionGroups.value))
   }
 
-  interface GameStateData {
-    players: Player[]
-    currentPlayer: number
+  interface GameStateData extends GameSnapshot {
     playerCount: number
     gameActive: boolean
-    extraTurnThisRound: boolean
-    lastDiceResult: number | null
-    totalRolls: number
-    questionUseCount: Array<[string, number]>
-    boardCells: BoardCell[]
-    gameLog: string[]
     currentGroupId: string
   }
 
@@ -1408,16 +1372,9 @@ export function useGameLogic() {
     // A pending roll can only resume from its pre-roll checkpoint.
     if (isTurnProcessing.value && gameActive.value) return
     const data: GameStateData = {
-      players: JSON.parse(JSON.stringify(players.value)),
-      currentPlayer: currentPlayer.value,
+      ...readTurnState(),
       playerCount: playerCount.value,
       gameActive: gameActive.value,
-      extraTurnThisRound: extraTurnThisRound.value,
-      lastDiceResult: lastDiceResult.value,
-      totalRolls: totalRolls.value,
-      questionUseCount: Array.from(questionUseCount.value.entries()),
-      boardCells: JSON.parse(JSON.stringify(boardCells.value)),
-      gameLog: [...gameLog.value],
       currentGroupId: currentGroupId.value,
     }
     localStorage.setItem(GAME_STATE_KEY, JSON.stringify(data))
