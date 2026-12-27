@@ -103,6 +103,20 @@ export function useBubblePopGame() {
   let colorCursor = 0
   let arenaHeight = 600
   let rafId: number | null = null
+  const roundTimers = new Set<ReturnType<typeof setTimeout>>()
+
+  function scheduleRound(callback: () => void, delay: number) {
+    const timer = setTimeout(() => {
+      roundTimers.delete(timer)
+      callback()
+    }, delay)
+    roundTimers.add(timer)
+  }
+
+  function clearRoundTimers() {
+    roundTimers.forEach((timer) => clearTimeout(timer))
+    roundTimers.clear()
+  }
 
   // ── Word queue ──────────────────────────────────────────────────────────────
   const wordQueue = ref<WordPair[]>([])
@@ -158,14 +172,14 @@ export function useBubblePopGame() {
   function playPopSound() {
     ensureAudioContext()
     ;[523, 659, 784, 1047].forEach((f, i) =>
-      setTimeout(() => playTone(f, 'sine', 0.18, 0.25), i * 60),
+      scheduleRound(() => playTone(f, 'sine', 0.18, 0.25), i * 60),
     )
   }
 
   function playWrongSound() {
     ensureAudioContext()
     playTone(300, 'sawtooth', 0.18, 0.1)
-    setTimeout(() => playTone(220, 'sawtooth', 0.18, 0.08), 80)
+    scheduleRound(() => playTone(220, 'sawtooth', 0.18, 0.08), 80)
   }
 
   function playEscapeSound() {
@@ -188,14 +202,14 @@ export function useBubblePopGame() {
   function playWinSound() {
     ensureAudioContext()
     ;[261, 329, 392, 523, 659].forEach((f, i) =>
-      setTimeout(() => playTone(f, 'triangle', 0.4, 0.3), i * 120),
+      scheduleRound(() => playTone(f, 'triangle', 0.4, 0.3), i * 120),
     )
   }
 
   function playLoseSound() {
     ensureAudioContext()
     ;[392, 330, 262, 196].forEach((f, i) =>
-      setTimeout(() => playTone(f, 'sawtooth', 0.3, 0.15), i * 180),
+      scheduleRound(() => playTone(f, 'sawtooth', 0.3, 0.15), i * 180),
     )
   }
 
@@ -369,7 +383,7 @@ export function useBubblePopGame() {
     lostLives.value++
     lives.value--
     if (lives.value <= 0) {
-      setTimeout(() => triggerGameOver(), 400)
+      scheduleRound(triggerGameOver, 400)
     }
   }
 
@@ -405,7 +419,7 @@ export function useBubblePopGame() {
     combo.value++
     answeredCount.value++
 
-    setTimeout(() => removeBubble(bubble.id), 420)
+    scheduleRound(() => removeBubble(bubble.id), 420)
     advanceTarget()
   }
 
@@ -413,13 +427,10 @@ export function useBubblePopGame() {
     playWrongSound()
     combo.value = 0
 
-    bubble.isShaking = false
-    nextTick(() => {
-      bubble.isShaking = true
-      setTimeout(() => {
-        bubble.isShaking = false
-      }, 520)
-    })
+    bubble.isShaking = true
+    scheduleRound(() => {
+      bubble.isShaking = false
+    }, 520)
   }
 
   // ── Target / queue management ─────────────────────────────────────────────────
@@ -436,16 +447,16 @@ export function useBubblePopGame() {
   function advanceTarget() {
     if (wordQueue.value.length === 0) {
       stopLoop()
-      setTimeout(() => triggerWin(), 600)
+      scheduleRound(triggerWin, 600)
       return
     }
 
     clueFading.value = true
-    setTimeout(() => {
+    scheduleRound(() => {
       currentTarget.value = wordQueue.value.shift() ?? null
       clueFading.value = false
       clueEntering.value = true
-      setTimeout(() => {
+      scheduleRound(() => {
         clueEntering.value = false
       }, 250)
     }, 150)
@@ -461,16 +472,8 @@ export function useBubblePopGame() {
       return
     }
 
+    resetGame()
     arenaHeight = measureArenaHeight()
-
-    score.value = 0
-    combo.value = 0
-    lives.value = 3
-    lostLives.value = 0
-    answeredCount.value = 0
-    activeBubbles.value = []
-    bubbleElMap.clear()
-    bubbleIdCounter = 0
     colorCursor = 0
 
     const shuffled = shuffleArray(validPairs.value)
@@ -479,7 +482,7 @@ export function useBubblePopGame() {
     currentTarget.value = shuffled[0]
 
     clueEntering.value = true
-    setTimeout(() => (clueEntering.value = false), 250)
+    scheduleRound(() => (clueEntering.value = false), 250)
 
     gamePhase.value = 'playing'
     startLoop()
@@ -499,6 +502,9 @@ export function useBubblePopGame() {
 
   function resetGame() {
     stopLoop()
+    clearRoundTimers()
+    clueFading.value = false
+    clueEntering.value = false
     activeBubbles.value = []
     bubbleElMap.clear()
     wordQueue.value = []
@@ -737,6 +743,7 @@ export function useBubblePopGame() {
 
   onUnmounted(() => {
     stopLoop()
+    clearRoundTimers()
     document.removeEventListener('keydown', handleKeydown)
     resizeObserver?.disconnect()
     document.body.style.overflow = ''

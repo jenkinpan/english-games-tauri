@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '发布到已存在的 release（如 v3.7.0）；留空则新建 manual-release-<时间戳>'
+        description: '构建并发布已有标签（如 v3.7.0）；留空则构建所选提交并发布预发布版'
         required: false
 
 permissions:
@@ -17,8 +17,48 @@ jobs:
   build-release:
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve release tag
+        id: release
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          tag="$REQUESTED_TAG"
+          ref="$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "$tag" ]]; then
+            ref="refs/tags/$tag"
+          fi
+          if [[ -z "$tag" ]]; then
+            tag="manual-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            prerelease=true
+          elif [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            prerelease=false
+          else
+            echo 'Expected a release tag like v3.7.0' >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.ref }}
+
+      - name: Verify release version
+        if: steps.release.outputs.prerelease == 'false'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          for manifest in package.json src-tauri/tauri.conf.json; do
+            version=$(jq -er '.version' "$manifest")
+            if [[ "v$version" != "$TAG" ]]; then
+              echo "$manifest version ($version) does not match $TAG" >&2
+              exit 1
+            fi
+          done
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -78,43 +118,24 @@ jobs:
           alias: ${{ secrets.ANDROID_KEY_ALIAS }}
           keyStorePassword: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           keyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        
-      - name: Get Version info
-        id: get_version
-        run: |
-          if [[ -n "${{ inputs.tag }}" ]]; then
-            echo "TAG_NAME=${{ inputs.tag }}" >> $GITHUB_OUTPUT
-          elif [[ $GITHUB_REF == refs/tags/* ]]; then
-            echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-          else
-            echo "TAG_NAME=manual-release-$(date +%s)" >> $GITHUB_OUTPUT
-          fi
 
-      # 【新增步骤】重命名 APK 文件
-      # 将 "...-unsigned-signed.apk" 重命名为 "EnglishGames-vX.X.X.apk"
       - name: Rename APK
         id: rename_apk
+        env:
+          SIGNED_APK: ${{ steps.sign_app.outputs.signedReleaseFile }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
-          # 获取签名后的文件路径
-          OLD_PATH="${{ steps.sign_app.outputs.signedReleaseFile }}"
-          
-          # 定义新名字 (你可以修改 "EnglishGames" 为你想要的前缀)
-          NEW_NAME="EnglishGames-${{ steps.get_version.outputs.TAG_NAME }}.apk"
-          
-          # 执行重命名
-          mv "$OLD_PATH" "$NEW_NAME"
-          
-          # 输出新路径供下一步使用
-          echo "APK_PATH=$NEW_NAME" >> $GITHUB_OUTPUT
-          echo "Renamed $OLD_PATH to $NEW_NAME"
+          name="EnglishGames-$TAG.apk"
+          mv "$SIGNED_APK" "$name"
+          echo "APK_PATH=$name" >> "$GITHUB_OUTPUT"
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         with:
-          tag_name: ${{ steps.get_version.outputs.TAG_NAME }}
-          # 注意：这里读取的是 Rename 步骤输出的新路径
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: ${{ steps.rename_apk.outputs.APK_PATH }}
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.release.outputs.prerelease }}
           generate_release_notes: true

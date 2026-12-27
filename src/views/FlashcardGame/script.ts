@@ -45,7 +45,7 @@ export function useFlashcardGame() {
     createGroupWords: () => Array(9).fill(''),
     onSelectGroup: (g) => {
       if (g) {
-        words.value = [...g.words]
+        words.value = g.words
         initCards()
       }
     },
@@ -137,14 +137,6 @@ export function useFlashcardGame() {
   }
 
   function handleWordInput(index: number): void {
-    // 实时同步到当前分组
-    if (currentGroupId.value) {
-      const group = groups.value.find((g) => g.id === currentGroupId.value)
-      if (group) {
-        group.words[index] = words.value[index]
-      }
-    }
-
     saveToLocalStorage()
     if (cards.value[index]) {
       cards.value[index].displayWord = words.value[index]
@@ -234,25 +226,19 @@ export function useFlashcardGame() {
           groups.value = [defaultGroup]
         }
 
-        // 恢复选中状态
         if (
-          data.currentGroupId &&
-          groups.value.some((g) => g.id === data.currentGroupId)
+          data.groups?.length &&
+          data.currentGroupId === null &&
+          Array.isArray(data.words)
         ) {
-          currentGroupId.value = data.currentGroupId
+          currentGroupId.value = null
+          words.value = data.words
         } else {
-          currentGroupId.value = groups.value[0].id
-        }
-
-        // 恢复单词 (从当前分组加载,确保一致性)
-        const currentGroup = groups.value.find(
-          (g) => g.id === currentGroupId.value,
-        )
-        if (currentGroup) {
-          words.value = [...currentGroup.words]
-          cards.value = words.value.map(
-            (): Card => ({ displayWord: '', flipped: false }),
-          )
+          const group =
+            groups.value.find((g) => g.id === data.currentGroupId) ??
+            groups.value[0]
+          currentGroupId.value = group.id
+          words.value = group.words
         }
 
         if (typeof data.isInputHidden === 'boolean')
@@ -266,7 +252,7 @@ export function useFlashcardGame() {
         }
         groups.value = [defaultGroup]
         currentGroupId.value = defaultGroup.id
-        words.value = [...defaultGroup.words]
+        words.value = defaultGroup.words
       }
     } catch (e) {
       console.error(e)
