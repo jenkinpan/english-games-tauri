@@ -1,5 +1,6 @@
 import { ref, onMounted, onUnmounted, computed, type Ref } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
+import { useSpeech } from '@/composables/useSpeech'
 import { useAudio } from '@/composables/useAudio'
 import { useWordGroups, type WordGroup } from '@/composables/useWordGroups'
 
@@ -9,6 +10,21 @@ interface LocalStorageData {
   groups?: WordGroup[]
   currentGroupId?: string | null
 }
+
+const pictures = new Map(
+  Object.entries({
+    apple: '🍎',
+    banana: '🍌',
+    cat: '🐈',
+    dog: '🐕',
+    book: '📘',
+    pencil: '✏️',
+    fish: '🐟',
+    sun: '☀️',
+    car: '🚗',
+    tree: '🌳',
+  }),
+)
 
 export function useGameLogic() {
   // --- Core State ---
@@ -30,6 +46,7 @@ export function useGameLogic() {
     confirmDeleteGroup,
     cancelDeleteGroup,
     ensureDefaultGroup,
+    updateCurrentGroup,
   } = useWordGroups({
     defaultGroupName: '默认词库',
     createGroupWords: () => Array(5).fill(''),
@@ -68,16 +85,30 @@ export function useGameLogic() {
     return gameWords.value[currentWordIndex.value]
   })
 
-  // 计算图片路径
-  const currentImageUrl = computed(() => {
-    const word = currentWord.value.trim()
-    if (!word) return ''
-    // [演示模式] 使用在线占位图，显示单词文本，方便您测试
-    return `https://placehold.co/400x400/185a9d/FFF?text=${word}`
-
-    // [生产模式] 如果您准备好了本地图片，请取消下面这行的注释，并注释掉上面那行
-    // return `/assets/images/${word.toLowerCase()}.png`;
+  const currentPicture = computed(() =>
+    pictures.get(currentWord.value.toLowerCase()),
+  )
+  const supportedWords = [...pictures.keys()].join('、')
+  const pictureWarning = computed(() => {
+    const missing = words.value
+      .map((w) => w.trim())
+      .filter((w) => w && !pictures.has(w.toLowerCase()))
+    return missing.length
+      ? `缺少题图：${[...new Set(missing)].join('、')}。要保留原词库，可新建分组并填入上方的内置图词。`
+      : ''
   })
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  function later(fn: () => void, ms: number) {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      fn()
+    }, ms)
+    timers.add(timer)
+  }
+  function clearTimers() {
+    timers.forEach((timer) => clearTimeout(timer))
+    timers.clear()
+  }
 
   // --- Audio System ---
   const { playTone: playRawTone, close } = useAudio()
@@ -94,39 +125,26 @@ export function useGameLogic() {
 
   function playSuccessSound() {
     ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
-      setTimeout(() => playSound(f, 'sine', 0.3, 0.2), i * 100),
+      later(() => playSound(f, 'sine', 0.3, 0.2), i * 100),
     )
   }
 
   function playErrorSound() {
     playSound(150, 'sawtooth', 0.3, 0.3)
-    setTimeout(() => playSound(100, 'sawtooth', 0.3, 0.3), 150)
+    later(() => playSound(100, 'sawtooth', 0.3, 0.3), 150)
   }
 
-  // 播放单词发音 (优先尝试MP3，这里为了代码简单，如果没有MP3文件会静默失败或在控制台报错)
+  const { speak, cancel, isSupported: speechSupported } = useSpeech()
+  const totalLevels = computed(() => gameWords.value.length)
+
   function playWordAudio() {
-    const word = currentWord.value.trim()
-    if (!word) return
-
-    // 1. 尝试播放 MP3
-    // 假设您的音频放在 public/audio/ 下，例如 public/audio/apple.mp3
-    const audioPath = `/audio/${word.toLowerCase()}.mp3`
-    const audio = new Audio(audioPath)
-
-    audio.play().catch(() => {
-      // 2. 如果播放 MP3 失败 (没有文件)，使用浏览器自带 TTS
-      // console.warn("MP3 not found, using TTS");
-      if ('speechSynthesis' in window) {
-        const utterance = new SpeechSynthesisUtterance(word)
-        utterance.lang = 'en-US' // 设置为美式英语
-        window.speechSynthesis.speak(utterance)
-      }
-    })
+    if (gameStarted.value) speak(currentWord.value)
   }
 
   // --- Game Actions ---
   function startGame() {
-    const validWords = words.value.filter((w) => w.trim() !== '')
+    if (gameStarted.value || pictureWarning.value) return
+    const validWords = words.value.map((w) => w.trim()).filter(Boolean)
     if (validWords.length === 0) {
       message('请至少输入一个单词！', { title: '看图猜单词' })
       return
@@ -138,10 +156,14 @@ export function useGameLogic() {
     currentWordIndex.value = 0
     score.value = 0
     gameStarted.value = true
+    showInputSection.value = false
     loadLevel()
   }
 
   function resetGame() {
+    clearTimers()
+    cancel()
+    showInputSection.value = true
     gameStarted.value = false
     guessInput.value = ''
     showSuccessAnim.value = false
@@ -165,7 +187,8 @@ export function useGameLogic() {
   }
 
   function submitGuess() {
-    if (!guessInput.value.trim()) return
+    if (!gameStarted.value || showSuccessAnim.value || !guessInput.value.trim())
+      return
 
     if (
       guessInput.value.trim().toLowerCase() === currentWord.value.toLowerCase()
@@ -176,7 +199,7 @@ export function useGameLogic() {
       revealMask.value = Array(16).fill(false) // 全开
       score.value += 100
 
-      setTimeout(() => {
+      later(() => {
         if (currentWordIndex.value < gameWords.value.length - 1) {
           currentWordIndex.value++
           loadLevel()
@@ -190,7 +213,7 @@ export function useGameLogic() {
       playErrorSound()
       isInputError.value = true
       score.value = Math.max(0, score.value - 10)
-      setTimeout(() => (isInputError.value = false), 500)
+      later(() => (isInputError.value = false), 500)
     }
   }
 
@@ -211,15 +234,20 @@ export function useGameLogic() {
         const data = JSON.parse(saved)
         if (data.groups && data.groups.length) {
           groups.value = data.groups
-          currentGroupId.value = data.currentGroupId || groups.value[0].id
-          const currentGroup = groups.value.find(
-            (g) => g.id === currentGroupId.value,
-          )
-          words.value = currentGroup
-            ? [...currentGroup.words]
-            : Array(5).fill('')
+          const group =
+            groups.value.find((g) => g.id === data.currentGroupId) ??
+            groups.value[0]
+          currentGroupId.value = group.id
+          words.value = [...group.words]
         } else {
           ensureDefaultGroup()
+          if (
+            Array.isArray(data.words) &&
+            data.words.every((w: unknown) => typeof w === 'string')
+          ) {
+            words.value = data.words
+            updateCurrentGroup(words.value)
+          }
         }
       } catch (e) {
         ensureDefaultGroup()
@@ -232,22 +260,18 @@ export function useGameLogic() {
   // --- Group & Word Management ---
   function addWord() {
     words.value.push('')
-    saveToLocalStorage()
+    handleWordInput()
   }
 
   function removeWord() {
     if (words.value.length > 1) {
       words.value.pop()
-      saveToLocalStorage()
+      handleWordInput()
     }
   }
 
-  function handleWordInput(index: number) {
-    if (currentGroupId.value) {
-      const g = groups.value.find((x) => x.id === currentGroupId.value)
-      if (g) g.words[index] = words.value[index]
-    }
-    saveToLocalStorage()
+  function handleWordInput() {
+    updateCurrentGroup(words.value)
   }
 
   function requestClearWords() {
@@ -256,11 +280,7 @@ export function useGameLogic() {
 
   function confirmClearWords() {
     words.value = words.value.map(() => '')
-    if (currentGroupId.value) {
-      const g = groups.value.find((x) => x.id === currentGroupId.value)
-      if (g) g.words = [...words.value]
-    }
-    saveToLocalStorage()
+    handleWordInput()
     showClearModal.value = false
   }
 
@@ -269,6 +289,7 @@ export function useGameLogic() {
   })
 
   onUnmounted(() => {
+    clearTimers()
     close()
   })
 
@@ -284,7 +305,11 @@ export function useGameLogic() {
     showSuccessAnim,
     isInputError,
     currentWordIndex,
-    currentImageUrl,
+    totalLevels,
+    speechSupported,
+    currentPicture,
+    supportedWords,
+    pictureWarning,
     currentWord, // Added currentWord here
     showGroupModal,
     groupNameInput,

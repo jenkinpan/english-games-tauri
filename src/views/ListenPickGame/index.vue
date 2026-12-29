@@ -36,7 +36,9 @@
         </div>
 
         <button
+          v-if="playback !== 'failed'"
           class="lp-speaker"
+          :disabled="answered || isPaused"
           :class="{ 'is-speaking': isSpeaking }"
           @click="replay"
           aria-label="重听单词"
@@ -45,13 +47,25 @@
           <span class="lp-speaker-label">点我再听一次</span>
         </button>
 
+        <div v-else>
+          <p role="alert">本题发音失败，请重试或退出本局。</p>
+          <div class="lp-pause-actions">
+            <button class="lp-btn lp-btn-primary" @click="replay">
+              重试发音
+            </button>
+            <button class="lp-btn lp-btn-ghost" @click="exitToStart">
+              退出本局
+            </button>
+          </div>
+        </div>
+
         <div class="lp-options">
           <button
             v-for="option in options"
             :key="option.word.id"
             class="lp-option"
             :class="option.state"
-            :disabled="answered || isPaused"
+            :disabled="answered || isPaused || playback !== 'ready'"
             @click="selectOption(option)"
           >
             {{ option.word.english }}
@@ -206,6 +220,7 @@ const {
   combo,
   options,
   answered,
+  playback,
   startGame,
   resetGame,
   pauseGame,

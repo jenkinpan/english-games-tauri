@@ -92,8 +92,11 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
-      - name: Install Tauri CLI
-        run: bun add -d @tauri-apps/cli
+      - name: Test
+        run: bun test
+
+      - name: Type check
+        run: bun run vue-tsc --noEmit
 
       - name: Initialize Android Project
         run: bun tauri android init

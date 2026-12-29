@@ -42,6 +42,7 @@ export function useCategoryGame() {
   const gameWords = ref<GameWord[]>([])
   const selectedWordId = ref<string | null>(null)
   const showWinModal = ref(false)
+  let winTimer: ReturnType<typeof setTimeout> | undefined
 
   // --- ★ 拖拽与交互状态 ---
   const draggedWord = ref<GameWord | null>(null)
@@ -63,6 +64,7 @@ export function useCategoryGame() {
   })
 
   onUnmounted(() => {
+    clearTimeout(winTimer)
     // Restore body scroll
     document.body.style.overflow = ''
     document.body.style.overscrollBehavior = ''
@@ -243,6 +245,7 @@ export function useCategoryGame() {
       return
     }
 
+    clearTimeout(winTimer)
     gameWords.value = allWords.sort(() => Math.random() - 0.5)
     isPlaying.value = true
     selectedWordId.value = null
@@ -251,6 +254,7 @@ export function useCategoryGame() {
   }
 
   function resetGame() {
+    clearTimeout(winTimer)
     isPlaying.value = false
     gameWords.value = []
     selectedWordId.value = null
@@ -263,7 +267,7 @@ export function useCategoryGame() {
     // 必须从 gameWords 数组中查找最新的对象引用
     const word = gameWords.value.find((w) => w.id === wordId)
 
-    if (!word) return
+    if (!word || word.status !== 'pool') return
 
     if (word.categoryId === targetCatId) {
       // 正确：修改状态，这会自动触发 computed 属性更新
@@ -382,7 +386,7 @@ export function useCategoryGame() {
 
   function checkWin() {
     if (gameWords.value.every((w) => w.status === 'completed')) {
-      setTimeout(() => {
+      winTimer = setTimeout(() => {
         playSound('win')
         showWinModal.value = true
       }, 500)

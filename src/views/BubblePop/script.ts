@@ -62,9 +62,9 @@ const DIFFICULTY_CONFIG: Record<
   Difficulty,
   { count: number; speedMin: number; speedMax: number }
 > = {
-  easy: { count: 3, speedMin: 0.6, speedMax: 1.0 },
-  medium: { count: 5, speedMin: 1.1, speedMax: 1.6 },
-  hard: { count: 7, speedMin: 1.8, speedMax: 2.4 },
+  easy: { count: 3, speedMin: 36, speedMax: 60 },
+  medium: { count: 5, speedMin: 66, speedMax: 96 },
+  hard: { count: 7, speedMin: 108, speedMax: 144 },
 }
 
 const DEFAULT_PAIRS: WordPair[] = [
@@ -103,6 +103,7 @@ export function useBubblePopGame() {
   let colorCursor = 0
   let arenaHeight = 600
   let rafId: number | null = null
+  let lastFrameTime: number | null = null
   const roundTimers = new Set<ReturnType<typeof setTimeout>>()
 
   function scheduleRound(callback: () => void, delay: number) {
@@ -217,6 +218,7 @@ export function useBubblePopGame() {
 
   function startLoop() {
     if (rafId !== null) return
+    lastFrameTime = null
     rafId = requestAnimationFrame(tick)
   }
 
@@ -227,9 +229,11 @@ export function useBubblePopGame() {
     }
   }
 
-  function tick() {
+  function tick(timestamp: number) {
     if (gamePhase.value !== 'playing') return
-    updateBubbles()
+    const elapsedSeconds = (timestamp - (lastFrameTime ?? timestamp)) / 1000
+    lastFrameTime = timestamp
+    updateBubbles(elapsedSeconds)
     rafId = requestAnimationFrame(tick)
   }
 
@@ -354,13 +358,13 @@ export function useBubblePopGame() {
     }
   }
 
-  function updateBubbles() {
+  function updateBubbles(elapsedSeconds: number) {
     let escaped = false
     const toRemove: number[] = []
 
     for (const b of activeBubbles.value) {
       if (b.isPopping) continue
-      b.y -= b.speed
+      b.y -= b.speed * elapsedSeconds
       const el = bubbleElMap.get(b.id)
       if (el) el.style.top = b.y + 'px'
 

@@ -1358,8 +1358,8 @@ export function useGameLogic() {
     saveData()
   }
 
-  function saveData(): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(questionGroups.value))
+  function saveData(groups = questionGroups.value): void {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(groups))
   }
 
   interface GameStateData extends GameSnapshot {
@@ -1535,18 +1535,19 @@ export function useGameLogic() {
         try {
           const parsed = JSON.parse(String(reader.result))
           const { groups, added } = normalizeImportedGroups(parsed)
-          questionGroups.value.push(...groups)
-          if (added > 0) {
-            currentGroupId.value =
-              questionGroups.value[questionGroups.value.length - 1].id
-            showFileResult('导入', `成功导入 ${added} 个分组`, true)
-          } else {
+          if (added === 0) {
             showFileResult('导入', '文件格式不正确', false)
+            return
           }
+          const merged = [...questionGroups.value, ...groups]
+          saveData(merged)
+          questionGroups.value = merged
+          currentGroupId.value = groups[added - 1].id
+          showFileResult('导入', `成功导入 ${added} 个分组`, true)
         } catch (err) {
           showFileResult(
             '导入',
-            '解析失败：' + sanitizeError((err as Error).message),
+            sanitizeError(String(err)),
             false,
           )
         }

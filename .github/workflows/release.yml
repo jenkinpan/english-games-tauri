@@ -37,6 +37,21 @@ jobs:
         with:
           bun-version: latest
 
+      - name: Verify release version
+        shell: bash
+        run: |
+          version=$(bun -p "require('./package.json').version")
+          tauri_version=$(bun -p "require('./src-tauri/tauri.conf.json').version")
+          if [[ "$version" != "$tauri_version" ]]; then
+            echo "package.json ($version) and tauri.conf.json ($tauri_version) disagree" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && ( ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ) ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match release version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -46,7 +61,13 @@ jobs:
           workspaces: "./src-tauri -> target"
 
       - name: Install Frontend Dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
+
+      - name: Test
+        run: bun test
+
+      - name: Type check
+        run: bun run vue-tsc --noEmit
 
       - name: Build App
         env:
@@ -54,17 +75,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
         run: bun run build
 
-      - name: Get Version
-        id: get_version
-        shell: bash
-        run: |
-          VERSION=$(grep '"version":' package.json | head -n 1 | awk -F: '{ print $2 }' | sed 's/[",]//g' | tr -d '[[:space:]]')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
       - name: Rename Assets
         shell: bash
         run: |
-          VERSION="${{ steps.get_version.outputs.version }}"
           # 在这里自定义你想要的文件名前缀，比如 "EnglishGames"
           NAME="EnglishGames"
           
@@ -80,12 +93,20 @@ jobs:
             mv *.exe "${NAME}-v${VERSION}-Setup.exe"
           fi
 
+      - name: Upload Manual Build
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: EnglishGames-${{ matrix.os }}
+          path: ${{ matrix.asset_paths }}
+          if-no-files-found: error
+
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
-          tag_name: v${{ steps.get_version.outputs.version }}
-          name: "English Games v${{ steps.get_version.outputs.version }}"
+          tag_name: ${{ github.ref_name }}
+          name: "English Games ${{ github.ref_name }}"
           body: "Automated release build via GitHub Actions."
           draft: false
           prerelease: false

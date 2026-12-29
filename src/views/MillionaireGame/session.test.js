@@ -23,6 +23,12 @@ async function withSession(run) {
       clearInterval, clearTimeout, addEventListener() {}, removeEventListener() {},
     },
     document: { body: { style: {} }, querySelector: () => null },
+    FileReader: class {
+      readAsText(text) {
+        this.result = text
+        this.onload()
+      }
+    },
   }
   const original = Object.getOwnPropertyDescriptors(globalThis)
   let app
@@ -63,6 +69,45 @@ async function reachQuestion(game) {
   assert.match(game.gameModal.title, /智慧试炼/)
   assert.ok(game.players.value[game.currentPlayer.value - 1].position > 0)
 }
+
+test('导入题库写入失败时保留原题库和选择，重试成功后立即持久化', () =>
+  withSession(async ({ mount, storage }) => {
+    const game = mount()
+    const key = 'millionaire_data_v2'
+    const previous = storage.get(key)
+    const selected = game.currentGroupId.value
+    const file = JSON.stringify({
+      name: '水果',
+      questions: [{ q: '苹果', a: 'apple' }],
+    })
+    document.createElement = () => ({
+      click() {
+        this.onchange({ target: { files: [file] } })
+      },
+    })
+    const setItem = localStorage.setItem
+    localStorage.setItem = () => {
+      throw new Error('存储空间不足')
+    }
+    try {
+      game.importGroups()
+      assert.equal(game.gameModal.show, true)
+      assert.match(game.gameModal.title, /导入失败/)
+      assert.match(game.gameModal.body, /存储空间不足/)
+      assert.equal(storage.get(key), previous)
+      assert.deepEqual(game.questionGroups.value, JSON.parse(previous))
+      assert.equal(game.currentGroupId.value, selected)
+    } finally {
+      localStorage.setItem = setItem
+    }
+    game.importGroups()
+    assert.match(game.gameModal.title, /导入成功/)
+    const saved = JSON.parse(storage.get(key))
+    assert.deepEqual(saved.slice(0, -1), JSON.parse(previous))
+    assert.equal(saved.at(-1).name, '水果 (导入)')
+    assert.equal(game.currentGroupId.value, saved.at(-1).id)
+    await nextTick()
+  }))
 
 test('答题中自动存档、离开再进入均恢复掷骰前的回合', () =>
   withSession(async ({ mount, leave, storage }) => {

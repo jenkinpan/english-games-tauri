@@ -31,7 +31,7 @@
         <button
           class="cursor-pointer rounded-[50px] border-none bg-linear-to-r from-[#00b09b] to-[#96c93d] px-5 py-2.5 text-[15px] font-bold whitespace-nowrap text-white shadow-[0_4px_10px_rgba(0,176,155,0.3)] transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:transform-none disabled:cursor-not-allowed disabled:opacity-60"
           @click="startGame"
-          :disabled="gameStarted"
+          :disabled="gameStarted || !!pictureWarning"
         >
           {{ gameStarted ? '游戏进行中' : '开始游戏' }}
         </button>
@@ -51,16 +51,20 @@
         <div
           class="rounded-[10px] bg-[#e3f2fd] px-[15px] py-2 text-[18px] font-extrabold text-[#1565c0]"
         >
-          关卡: {{ currentWordIndex + 1 }} / {{ words.length }}
+          {{
+            gameStarted
+              ? `关卡: ${currentWordIndex + 1} / ${totalLevels}`
+              : '待开局'
+          }}
         </div>
 
         <button
           class="cursor-pointer rounded-[50px] border-none bg-linear-to-r from-[#4facfe] to-[#00f2fe] px-5 py-2.5 text-[15px] font-bold whitespace-nowrap text-white shadow-[0_4px_10px_rgba(79,172,254,0.3)] transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:transform-none disabled:cursor-not-allowed disabled:opacity-60"
           @click="playWordAudio"
-          :disabled="!gameStarted"
+          :disabled="!gameStarted || !speechSupported"
           title="播放发音"
         >
-          🔊 提示
+          {{ speechSupported ? '🔊 提示' : '发音不可用' }}
         </button>
 
         <button
@@ -78,9 +82,10 @@
           style="max-width: min(85vw, 400px)"
         >
           <div
-            class="absolute top-0 left-0 h-full w-full bg-cover bg-center"
-            :style="{ backgroundImage: `url(${currentImageUrl})` }"
-          ></div>
+            class="absolute inset-0 grid place-items-center text-[clamp(7rem,44vw,17rem)] leading-none"
+          >
+            {{ currentPicture }}
+          </div>
 
           <div
             class="absolute top-0 left-0 grid h-full w-full grid-cols-4 grid-rows-4"
@@ -116,12 +121,14 @@
               'w-full max-w-[250px] rounded-[50px] border-[3px] border-[#e0e0e0] bg-white px-5 py-3 text-center text-xl text-gray-900 placeholder-gray-400 transition-colors duration-300 outline-none focus:border-[#4facfe]',
               { 'animate-shake border-[#ff4b2b]!': isInputError },
             ]"
+            :disabled="showSuccessAnim"
             @keyup.enter="submitGuess"
             autocapitalize="off"
             spellcheck="false"
           />
           <button
             class="w-auto min-w-[100px] cursor-pointer rounded-[50px] border-none bg-linear-to-r from-[#fa709a] to-[#fee140] px-5 py-2.5 text-[15px] font-bold whitespace-nowrap text-white shadow-[0_4px_10px_rgba(0,176,155,0.3)] transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:transform-none disabled:cursor-not-allowed disabled:opacity-60"
+            :disabled="showSuccessAnim"
             @click="submitGuess"
           >
             提交 🚀
@@ -134,7 +141,10 @@
         v-else
       >
         <h2 class="mt-0 text-[#2c3e50]">准备好了吗？</h2>
-        <p class="my-[5px]">1. 确保下方词库中已填好单词。</p>
+        <p class="my-[5px]">1. 从内置图词中选词：{{ supportedWords }}。</p>
+        <p v-if="pictureWarning" role="status" class="text-(--ctp-red)">
+          {{ pictureWarning }}
+        </p>
         <p class="my-[5px]">2. 点击上方“开始游戏”按钮。</p>
         <p class="my-[5px]">3. 点击方块揭开图片，猜出单词！</p>
       </div>
@@ -219,7 +229,7 @@
             <input
               type="text"
               v-model="words[index]"
-              @input="handleWordInput(index)"
+              @input="handleWordInput"
               placeholder="输入单词 (如 apple)"
               class="w-full rounded-md border border-gray-300 bg-white p-2.5 text-base text-gray-900 placeholder-gray-400 transition-colors focus:border-[#36d1dc] focus:ring-2 focus:ring-[#36d1dc]/20 focus:outline-none"
             />
@@ -330,7 +340,11 @@ const {
   showSuccessAnim,
   isInputError,
   currentWordIndex,
-  currentImageUrl,
+  totalLevels,
+  speechSupported,
+  currentPicture,
+  supportedWords,
+  pictureWarning,
   currentWord,
   showGroupModal,
   groupNameInput,

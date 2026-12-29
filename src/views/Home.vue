@@ -101,6 +101,7 @@ import { ask, message } from '@tauri-apps/plugin-dialog'
 import { open } from '@tauri-apps/plugin-shell'
 import { platform } from '@tauri-apps/plugin-os'
 import pkg from '../../package.json'
+import { isNewerRelease } from './releaseVersion'
 
 const { deviceTag } = useDevice()
 const showAll = ref(false)
@@ -119,7 +120,7 @@ async function checkUpdate() {
     const data = await response.json()
     const latestVersion = data.tag_name.replace(/^v/, '')
 
-    if (latestVersion !== currentVersion) {
+    if (isNewerRelease(latestVersion, currentVersion)) {
       const yes = await ask(
         `发现新版本 ${latestVersion}，当前版本 ${currentVersion}。\n是否前往下载？`,
         {
@@ -147,7 +148,7 @@ async function checkUpdate() {
         await open(downloadUrl)
       }
     } else {
-      await message('当前已是最新版本', {
+      await message('没有可用的新版本', {
         title: '检查更新',
         kind: 'info',
         okLabel: '确定',

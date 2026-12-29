@@ -1,8 +1,10 @@
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import type { Ref, ComputedRef } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
 import { useSpeech } from '@/composables/useSpeech'
 import { useWordGroups } from '@/composables/useWordGroups'
+
+import { prepareRound, shuffle, OPTION_COUNT } from './round'
 
 export interface WordPair {
   id: string
@@ -27,8 +29,7 @@ interface PersistedData {
 }
 
 const STORAGE_KEY = 'listenPickGame'
-const TOTAL_QUESTIONS = 10
-const OPTION_COUNT = 4
+
 const TITLE = '听音辨词'
 
 const defaultWords: WordPair[] = [
@@ -46,15 +47,6 @@ const defaultWords: WordPair[] = [
   { id: 'd12', english: 'happy', chinese: '开心的' },
 ]
 
-function shuffle<T>(list: T[]): T[] {
-  const arr = [...list]
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[arr[i], arr[j]] = [arr[j], arr[i]]
-  }
-  return arr
-}
-
 export interface ListenPickState {
   isSupported: ComputedRef<boolean>
   isSpeaking: Ref<boolean>
@@ -69,11 +61,12 @@ export interface ListenPickState {
   isPaused: Ref<boolean>
   isGameOver: Ref<boolean>
   questionNumber: ComputedRef<number>
-  totalQuestions: number
+  totalQuestions: ComputedRef<number>
   score: Ref<number>
   combo: Ref<number>
   options: Ref<Option[]>
   answered: Ref<boolean>
+  playback: Ref<'pending' | 'ready' | 'failed'>
   startGame: () => void
   resetGame: () => void
   pauseGame: () => void
@@ -115,8 +108,10 @@ export function useListenPickGame(): ListenPickState {
   const combo = ref(0)
   const options = ref<Option[]>([])
   const answered = ref(false)
+  const playback = ref<'pending' | 'ready' | 'failed'>('pending')
 
-  let quizWords: WordPair[] = []
+  const quizWords = ref<WordPair[]>([])
+  const totalQuestions = computed(() => quizWords.value.length)
   const currentIndex = ref(0)
   let currentWord: WordPair | null = null
   let advanceTimer: ReturnType<typeof setTimeout> | null = null
@@ -172,16 +167,9 @@ export function useListenPickGame(): ListenPickState {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
   }
 
-  function validWordsOf(group: WordGroup | undefined): WordPair[] {
-    if (!group) return []
-    return group.words.filter((w) => w.english.trim() && w.chinese.trim())
-  }
-
   function buildOptions() {
     if (!currentWord) return
-    const pool = validWordsOf(currentGroup.value).filter(
-      (w) => w.id !== currentWord!.id,
-    )
+    const pool = quizWords.value.filter((w) => w.id !== currentWord!.id)
     const distractors = shuffle(pool).slice(0, OPTION_COUNT - 1)
     options.value = shuffle([currentWord, ...distractors]).map((word) => ({
       word,
@@ -190,17 +178,17 @@ export function useListenPickGame(): ListenPickState {
   }
 
   function askQuestion() {
-    currentWord = quizWords[currentIndex.value]
+    currentWord = quizWords.value[currentIndex.value]
     answered.value = false
     buildOptions()
-    nextTick(() => speak(currentWord!.english))
+    replay()
   }
 
   function startGame() {
-    const valid = validWordsOf(currentGroup.value)
-    if (valid.length < OPTION_COUNT) {
+    const round = prepareRound(currentGroup.value?.words ?? [])
+    if (!round.length) {
       message(
-        `当前词库有效单词太少（需至少 ${OPTION_COUNT} 个），请先在词库里补充。`,
+        `当前词库有效单词太少（需至少 ${OPTION_COUNT} 个不同的英文单词，且均有释义），请先在词库里补充。`,
         {
           title: TITLE,
         },
@@ -212,7 +200,7 @@ export function useListenPickGame(): ListenPickState {
       return
     }
 
-    quizWords = shuffle(valid).slice(0, Math.min(TOTAL_QUESTIONS, valid.length))
+    quizWords.value = round
     currentIndex.value = 0
     score.value = 0
     combo.value = 0
@@ -222,7 +210,14 @@ export function useListenPickGame(): ListenPickState {
   }
 
   function selectOption(option: Option) {
-    if (answered.value || !currentWord) return
+    if (
+      !isPlaying.value ||
+      isPaused.value ||
+      answered.value ||
+      playback.value !== 'ready' ||
+      !currentWord
+    )
+      return
     answered.value = true
 
     const isCorrect = option.word.id === currentWord.id
@@ -246,7 +241,7 @@ export function useListenPickGame(): ListenPickState {
 
   function advance() {
     advanceTimer = null
-    if (currentIndex.value + 1 >= quizWords.length) {
+    if (currentIndex.value + 1 >= totalQuestions.value) {
       endGame()
     } else {
       currentIndex.value += 1
@@ -274,7 +269,7 @@ export function useListenPickGame(): ListenPickState {
     combo.value = 0
     currentIndex.value = 0
     currentWord = null
-    quizWords = []
+    quizWords.value = []
   }
 
   function pauseGame() {
@@ -292,8 +287,8 @@ export function useListenPickGame(): ListenPickState {
     isPaused.value = false
     if (answered.value) {
       advance()
-    } else if (currentWord) {
-      speak(currentWord.english)
+    } else {
+      replay()
     }
   }
 
@@ -302,8 +297,14 @@ export function useListenPickGame(): ListenPickState {
   }
 
   function replay() {
-    if (isPaused.value || !currentWord) return
-    speak(currentWord.english)
+    if (!isPlaying.value || isPaused.value || answered.value || !currentWord)
+      return
+    playback.value = 'pending'
+    speak(currentWord.english, {
+      onResult: (played) => {
+        playback.value = played ? 'ready' : 'failed'
+      },
+    })
   }
 
   function openLibrary() {
@@ -383,11 +384,12 @@ export function useListenPickGame(): ListenPickState {
     isPaused,
     isGameOver,
     questionNumber,
-    totalQuestions: TOTAL_QUESTIONS,
+    totalQuestions,
     score,
     combo,
     options,
     answered,
+    playback,
     startGame,
     resetGame,
     pauseGame,
