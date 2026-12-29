@@ -38,6 +38,7 @@ export function useWitchGame() {
   const team1PoisonIndex = ref<number | null>(null)
   const team2PoisonIndex = ref<number | null>(null)
   const tempSelectedPoisonIndex = ref<number | null>(null)
+  let selectionTimer: ReturnType<typeof setTimeout> | undefined
 
   const poisonedIndices = ref<number[]>([])
   const safeIndices = ref<number[]>([])
@@ -232,6 +233,8 @@ export function useWitchGame() {
 
   // --- 游戏逻辑 ---
   function resetGameState() {
+    clearTimeout(selectionTimer)
+    tempSelectedPoisonIndex.value = null
     gameState.value = 'setup'
     team1PoisonIndex.value = null
     team2PoisonIndex.value = null
@@ -331,7 +334,7 @@ export function useWitchGame() {
   function highlightSelectionTemporary(index: number, callback: () => void) {
     playSound('click')
     tempSelectedPoisonIndex.value = index
-    setTimeout(() => {
+    selectionTimer = setTimeout(() => {
       tempSelectedPoisonIndex.value = null
       callback()
     }, 500)
@@ -339,6 +342,7 @@ export function useWitchGame() {
 
   function handleCellClick(index: number) {
     if (
+      tempSelectedPoisonIndex.value !== null ||
       poisonedIndices.value.includes(index) ||
       safeIndices.value.includes(index)
     )
@@ -396,6 +400,7 @@ export function useWitchGame() {
   })
 
   onUnmounted(() => {
+    clearTimeout(selectionTimer)
     close()
   })
 

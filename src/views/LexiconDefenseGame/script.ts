@@ -363,10 +363,7 @@ export function useGameLogic() {
     isGameActive.value = false
     if (timerInterval) clearInterval(timerInterval)
     timer.value = 0
-    logText.value = msg
-    setTimeout(() => {
-      logText.value = `${msg} 最终得分：${score.value}`
-    }, 500)
+    logText.value = `${msg} 最终得分：${score.value}`
   }
 
   // --- Editor ---

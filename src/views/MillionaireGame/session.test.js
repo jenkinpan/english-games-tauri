@@ -70,6 +70,20 @@ async function reachQuestion(game) {
   assert.ok(game.players.value[game.currentPlayer.value - 1].position > 0)
 }
 
+test('题库存档损坏后仍可编辑和重载，自动保存不会覆盖原文', () =>
+  withSession(async ({ mount, leave, storage }) => {
+    const key = 'millionaire_data_v2'
+    const damaged = '[{"name":"我的题库","questions":['
+    storage.set(key, damaged)
+    const game = mount()
+    assert.equal(storage.get(key), damaged)
+    game.currentGroup.value.name = '恢复后的题库'
+    await nextTick()
+    leave()
+    assert.equal(mount().currentGroup.value.name, '恢复后的题库')
+    assert.equal(storage.get(key), damaged)
+  }))
+
 test('导入题库写入失败时保留原题库和选择，重试成功后立即持久化', () =>
   withSession(async ({ mount, storage }) => {
     const game = mount()

@@ -70,7 +70,7 @@ export function loadGroups(
   saved: string | null,
   legacy: string | null,
   now: number = Date.now(),
-): QuestionGroup[] {
+): { groups: QuestionGroup[]; usedFallback: boolean } {
   const groups: QuestionGroup[] = (parseArray(saved) ?? [])
     .filter((g: any) => g && Array.isArray(g.questions))
     .map((g: any, idx: number) => ({
@@ -79,19 +79,22 @@ export function loadGroups(
       timerSeconds: clampTimerSeconds(g.timerSeconds),
       questions: sanitizeQuestions(g.questions, `${now}_${idx}_`),
     }))
-  if (groups.length > 0) return groups
+  if (groups.length > 0) return { groups, usedFallback: false }
 
-  return [
-    {
-      id: now.toString(),
-      name: '默认题库',
-      timerSeconds: DEFAULT_TIMER_SECONDS,
-      questions: sanitizeQuestions(
-        parseArray(legacy) ?? DEFAULT_QUESTIONS,
-        `${now}_`,
-      ),
-    },
-  ]
+  return {
+    usedFallback: true,
+    groups: [
+      {
+        id: now.toString(),
+        name: '默认题库',
+        timerSeconds: DEFAULT_TIMER_SECONDS,
+        questions: sanitizeQuestions(
+          parseArray(legacy) ?? DEFAULT_QUESTIONS,
+          `${now}_`,
+        ),
+      },
+    ],
+  }
 }
 
 export function normalizeImportedGroups(

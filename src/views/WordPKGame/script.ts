@@ -279,7 +279,7 @@ export const useGameLogic = () => {
 
   const handleCardClick = (playerIndex: number, card: Card) => {
     const player = players[playerIndex]
-    if (!player.isActive || card.status === 'matched') return
+    if (!isRunning.value || !player.isActive || card.status === 'matched') return
 
     if (player.selectedCardId === card.id) {
       card.status = 'normal'
@@ -313,8 +313,11 @@ export const useGameLogic = () => {
 
       if (player.cards.every((c) => c.status === 'matched')) {
         if (player.pendingWords.length > 0) {
+          const finishedBatch = player.cards
           setTimeout(() => {
-            dealNextBatch(player)
+            if (isRunning.value && player.cards === finishedBatch) {
+              dealNextBatch(player)
+            }
           }, 300)
         } else {
           player.isActive = false

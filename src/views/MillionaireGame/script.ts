@@ -50,7 +50,7 @@ const DICE_FACE_ANGLES = [[0, 0], [0, -90], [0, -180], [0, 90], [-90, 0], [90, 0
 export function useGameLogic() {
   // --- Constants ---
   const PATH_MAP: PathCell[] = buildPathMap(8, 6)
-  const STORAGE_KEY = 'millionaire_data_v2'
+  let questionStorageKey = 'millionaire_data_v2'
   const GAME_STATE_KEY = 'millionaire_game_state'
   let localIdSeq = 0
   function nextLocalId(): string {
@@ -1350,16 +1350,22 @@ export function useGameLogic() {
 
   // --- Group & Question Management ---
   function loadData(): void {
-    questionGroups.value = loadGroups(
-      localStorage.getItem(STORAGE_KEY),
-      localStorage.getItem('magicQuestions_v4'),
-    )
+    const legacy = localStorage.getItem('magicQuestions_v4')
+    let saved = localStorage.getItem(questionStorageKey)
+    let result = loadGroups(saved, legacy)
+    while (saved !== null && result.usedFallback) {
+      // 保留损坏的原文，后续自动保存和导入都使用恢复库。
+      questionStorageKey += '_recovered'
+      saved = localStorage.getItem(questionStorageKey)
+      result = loadGroups(saved, legacy)
+    }
+    questionGroups.value = result.groups
     currentGroupId.value = questionGroups.value[0].id
     saveData()
   }
 
   function saveData(groups = questionGroups.value): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(groups))
+    localStorage.setItem(questionStorageKey, JSON.stringify(groups))
   }
 
   interface GameStateData extends GameSnapshot {

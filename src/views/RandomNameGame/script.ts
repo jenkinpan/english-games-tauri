@@ -1,6 +1,6 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { message } from '@tauri-apps/plugin-dialog'
-import { pickFairWinner } from './pickerLogic'
+import { firstDuplicateName, pickFairWinner } from './pickerLogic'
 import { useAudio } from '@/composables/useAudio'
 
 // --- 音效引擎 ---
@@ -340,6 +340,11 @@ export function useNamePicker() {
     if (val) {
       const newNames = val.split(/[,，\s]+/).filter((n) => n.trim())
       if (newNames.length > 0) {
+        const duplicate = firstDuplicateName([...currentGroup.value.students, ...newNames])
+        if (duplicate) {
+          message(`姓名“${duplicate}”重复，本次未添加。请用姓名加学号区分同名学生。`, { title: '随机点名' })
+          return
+        }
         currentGroup.value.students.push(...newNames)
         newStudentInput.value = ''
       }
@@ -371,6 +376,13 @@ export function useNamePicker() {
     if (list.length === 0) {
       message('当前分组没有学生，请先添加学生！', { title: '随机点名' })
       showSettings.value = true
+      return
+    }
+
+    const duplicate = firstDuplicateName(list)
+    if (duplicate) {
+      showSettings.value = true
+      message(`当前班级有重名“${duplicate}”。请移除重复项，用姓名加学号重新添加后再点名。`, { title: '随机点名' })
       return
     }
 

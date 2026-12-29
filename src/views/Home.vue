@@ -101,7 +101,7 @@ import { ask, message } from '@tauri-apps/plugin-dialog'
 import { open } from '@tauri-apps/plugin-shell'
 import { platform } from '@tauri-apps/plugin-os'
 import pkg from '../../package.json'
-import { isNewerRelease } from './releaseVersion'
+import { isNewerRelease, platformDownloadUrl } from './releaseVersion'
 
 const { deviceTag } = useDevice()
 const showAll = ref(false)
@@ -121,6 +121,11 @@ async function checkUpdate() {
     const latestVersion = data.tag_name.replace(/^v/, '')
 
     if (isNewerRelease(latestVersion, currentVersion)) {
+      const url = platformDownloadUrl(platform(), data.assets)
+      if (!url) {
+        await message('当前平台暂无可下载的新版本。', { title: '检查更新' })
+        return
+      }
       const yes = await ask(
         `发现新版本 ${latestVersion}，当前版本 ${currentVersion}。\n是否前往下载？`,
         {
@@ -130,23 +135,7 @@ async function checkUpdate() {
           cancelLabel: '暂不',
         },
       )
-      if (yes) {
-        // Platform specific logic
-        const currentPlatform = platform()
-        let downloadUrl = data.html_url
-
-        if (currentPlatform === 'android') {
-          // Find apk asset
-          const apkAsset = data.assets.find((asset: any) =>
-            asset.name.endsWith('.apk'),
-          )
-          if (apkAsset) {
-            downloadUrl = apkAsset.browser_download_url
-          }
-        }
-
-        await open(downloadUrl)
-      }
+      if (yes) await open(url)
     } else {
       await message('没有可用的新版本', {
         title: '检查更新',

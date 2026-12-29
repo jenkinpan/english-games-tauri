@@ -3,6 +3,14 @@ export interface PickResult {
   picked: string[]
 }
 
+export function firstDuplicateName(names: string[]): string | undefined {
+  const seen = new Set<string>()
+  for (const name of names) {
+    if (seen.has(name)) return name
+    seen.add(name)
+  }
+}
+
 export function pickFairWinner(
   students: string[],
   picked: string[],
