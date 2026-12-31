@@ -2,12 +2,17 @@ import { afterEach, beforeEach, expect, jest, test } from 'bun:test'
 import { createRenderer, nextTick } from 'vue'
 import { useWitchGame } from './WitchPoisonGame/script.ts'
 import { useGameLogic as useDefenseGame } from './LexiconDefenseGame/script.ts'
+import { useNamePicker } from './RandomNameGame/script.ts'
 
 let app
 let previous
 const globals = {
   localStorage: { getItem: () => null, setItem() {} },
+  document: { body: { style: {} } },
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame() {},
   window: {
+    setInterval: (...args) => setInterval(...args),
     AudioContext: class {
       createOscillator() {
         return {
@@ -92,4 +97,43 @@ test('塔防立即结算，快速重开后仍显示新局提示', async () => {
   const prompt = game.logText.value
   jest.advanceTimersByTime(500)
   expect(game.logText.value).toBe(prompt)
+})
+
+test('塔防按实际答对数结算，区分超时、跳过和全部答对', async () => {
+  const game = await mount(useDefenseGame)
+  Object.defineProperty(globalThis, 'localStorage', { value: {
+    getItem: () => JSON.stringify(Array(2).fill({ correct: 'a', clue: '字母' })),
+  } })
+  const answer = () => {
+    game.moveLetterToSlot(0)
+    game.checkAnswer()
+  }
+  game.startGame()
+  jest.advanceTimersByTime(36000)
+  expect(game.logText.value).toContain('答对 0/2')
+  expect(game.hintText.value).not.toContain('所有错词已被纠正')
+  game.startGame()
+  answer()
+  game.skipWave()
+  expect(game.hintText.value).toContain('答对 1/2')
+  game.startGame()
+  answer()
+  answer()
+  expect(game.hintText.value).toContain('所有错词已被纠正。答对 2/2')
+})
+
+test('点名时重置会停止计时，不开奖也不触发庆祝', async () => {
+  const game = await mount(useNamePicker)
+  game.startSelection()
+  jest.advanceTimersByTime(1000)
+  expect(game.duration.value).toBe(1)
+  game.resetSystem()
+  await nextTick()
+  jest.advanceTimersByTime(1000)
+  expect(game.isSelecting.value).toBe(false)
+  expect(game.duration.value).toBe(0)
+  expect(game.selectedId.value).toBe('')
+  expect(game.screenFlash.value).toBe(false)
+  expect(game.showModal.value).toBe(false)
+  expect(game.records.value).toHaveLength(0)
 })

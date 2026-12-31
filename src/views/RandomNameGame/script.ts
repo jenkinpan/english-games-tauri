@@ -415,13 +415,15 @@ export function useNamePicker() {
     }, 100)
   }
 
-  const stopSelection = async () => {
-    if (!isSelecting.value) return
-
+  const endSelection = () => {
     clearInterval(selectionTimer)
     clearInterval(durationTimer)
-
     isSelecting.value = false
+  }
+
+  const stopSelection = async () => {
+    if (!isSelecting.value) return
+    endSelection()
 
     // --- DETERMINE FAIR WINNER ---
     const fairWinnerName = getFairWinner()
@@ -470,7 +472,7 @@ export function useNamePicker() {
   }
 
   const resetSystem = () => {
-    stopSelection()
+    endSelection()
     selectedId.value = ''
     finalName.value = ''
     duration.value = 0
@@ -568,8 +570,7 @@ export function useNamePicker() {
   })
 
   onUnmounted(() => {
-    clearInterval(selectionTimer)
-    clearInterval(durationTimer)
+    endSelection()
     cancelAnimationFrame(animationFrameId)
     // Restore body scroll
     document.body.style.overflow = ''

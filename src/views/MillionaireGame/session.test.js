@@ -70,6 +70,24 @@ async function reachQuestion(game) {
   assert.ok(game.players.value[game.currentPlayer.value - 1].position > 0)
 }
 
+test('删除题组时 Esc 先取消确认，再关闭设置', () =>
+  withSession(async ({ mount }) => {
+    let keydown
+    window.addEventListener = (event, handler) => {
+      if (event === 'keydown') keydown = handler
+    }
+    const game = mount()
+    game.showSettings.value = true
+    game.createGroup()
+    game.deleteGroup(game.currentGroupId.value)
+    assert.equal(game.showDeleteGroupConfirm.value, true)
+    keydown({ key: 'Escape' })
+    assert.equal(game.showDeleteGroupConfirm.value, false)
+    assert.equal(game.showSettings.value, true)
+    keydown({ key: 'Escape' })
+    assert.equal(game.showSettings.value, false)
+  }))
+
 test('题库存档损坏后仍可编辑和重载，自动保存不会覆盖原文', () =>
   withSession(async ({ mount, leave, storage }) => {
     const key = 'millionaire_data_v2'

@@ -1574,10 +1574,9 @@ export function useGameLogic() {
       return
     }
     if (e.key === 'Escape') {
-      if (showSettings.value) showSettings.value = false
+      if (showDeleteGroupConfirm.value) showDeleteGroupConfirm.value = false
+      else if (showSettings.value) showSettings.value = false
       else if (showShop.value) closeShop()
-      else if (showDeleteGroupConfirm.value)
-        showDeleteGroupConfirm.value = false
       return
     }
     if (e.key === 'Tab' && isOverlayOpen.value) {

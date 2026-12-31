@@ -42,6 +42,8 @@ export function useGameLogic() {
   const queue = ref<WordWithMiss[]>([])
   const currentWord = ref<WordWithMiss | null>(null)
   const score = ref(0)
+  let correctedWords = 0
+  const endMessage = ref('')
   const shield = ref(3)
   const wave = ref(0)
   const timer = ref(0)
@@ -67,11 +69,7 @@ export function useGameLogic() {
 
   const hintText = computed(() => {
     if (!isGameActive.value) {
-      if (shield.value <= 0)
-        return `护盾耗尽！答案应为：${currentWord.value ? currentWord.value.correct : '未知'}`
-      if (wave.value === vocabulary.value.length && wave.value > 0)
-        return '恭喜！所有错词已被纠正。'
-      return '每波会出现一个自动生成的拼写错误，点击下方字母修复它。'
+      return endMessage.value || '每波会出现一个自动生成的拼写错误，点击下方字母修复它。'
     }
     if (currentWord.value) {
       if (timer.value <= 10) return `提示：${currentWord.value.clue}`
@@ -244,6 +242,8 @@ export function useGameLogic() {
 
     queue.value = simpleShuffle(preparedList)
     score.value = 0
+    correctedWords = 0
+    endMessage.value = ''
     shield.value = 3
     wave.value = 0
     currentWord.value = null
@@ -298,6 +298,7 @@ export function useGameLogic() {
     const attempt = currentSlots.value.join('').toLowerCase()
 
     if (attempt === currentWord.value.correct.toLowerCase()) {
+      correctedWords++
       score.value += 2
       SoundFX.hit()
       spawnVFX('score', '+2', 'gain')
@@ -349,7 +350,9 @@ export function useGameLogic() {
 
   function victory(): void {
     SoundFX.win()
-    endGame('恭喜！所有错词已被纠正。')
+    const total = vocabulary.value.length
+    const result = correctedWords === total ? '所有错词已被纠正。' : '已守住城墙。'
+    endGame(`${result}答对 ${correctedWords}/${total} 题。`)
   }
 
   function gameOver(): void {
@@ -360,6 +363,7 @@ export function useGameLogic() {
   }
 
   function endGame(msg: string): void {
+    endMessage.value = msg
     isGameActive.value = false
     if (timerInterval) clearInterval(timerInterval)
     timer.value = 0

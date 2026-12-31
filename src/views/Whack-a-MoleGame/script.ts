@@ -41,6 +41,7 @@ export interface Particle {
 export function useWhackGame() {
   // --- Constants ---
   const GAME_DURATION = 60
+  const MIN_WORDS = 4
   const MOLE_STAY_TIME = 1500
   const SPAWN_INTERVAL = 1000
   const STORAGE_KEY = 'whack_mole_vocab_v1'
@@ -263,8 +264,8 @@ export function useWhackGame() {
   }
 
   function startGame() {
-    if (vocabulary.value.length < 4) {
-      message('词库单词太少啦！请至少添加4个单词。', { title: '单词打地鼠' })
+    if (vocabulary.value.length < MIN_WORDS) {
+      message(`请至少添加 ${MIN_WORDS} 个单词后再开始游戏。`, { title: '单词打地鼠' })
       openSettings()
       return
     }
@@ -394,9 +395,9 @@ export function useWhackGame() {
     const validWords = tempVocabulary.value.filter(
       (w) => w.english.trim() !== '' && w.chinese.trim() !== '',
     )
-    if (validWords.length < 4) {
+    if (validWords.length < MIN_WORDS) {
       if (
-        !(await ask('单词数量较少（建议至少4个），确定要保存吗？', {
+        !(await ask(`当前有 ${validWords.length} 个有效单词，至少需要 ${MIN_WORDS} 个才能开始游戏。要先保存为草稿吗？`, {
           title: '单词打地鼠',
         }))
       )
